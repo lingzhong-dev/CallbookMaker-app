@@ -6,8 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:live_call_studio/models/callbook_models.dart';
-import 'package:live_call_studio/services/lrclib_direct_client.dart';
 import 'package:live_call_studio/services/netease_direct_client.dart';
+import 'package:live_call_studio/services/qqmusic_direct_client.dart';
 import 'package:live_call_studio/state/callbook_controller.dart';
 import 'package:live_call_studio/ui/widgets/audio_source_panel.dart';
 import 'package:live_call_studio/utils/lrc_ruby_parser.dart';
@@ -258,27 +258,46 @@ void main() {
 
     test('loadRemoteTrack respects filterLrcHeaderCredits, fills empty credits, and clears restorable lines on archive switch', () async {
       SharedPreferences.setMockInitialValues({'cbm_onboarding_done': true});
-      final controller = CallbookController(
-        neteaseDirectClient: NeteaseDirectClient(
-          httpClient: MockClient((_) async => http.Response('offline', 503)),
-        ),
-        lrclibDirectClient: LrclibDirectClient(
-          httpClient: MockClient((req) async {
-            if (req.url.path == '/api/get/9001') {
-              return _jsonResp({
-                'id': 9001,
-                'trackName': 'Remote Test Song',
-                'artistName': 'Test Unit',
-                'duration': 90,
-                'syncedLyrics': '''
+      const remoteLrc = '''
 [00:01.00] 作词：Remote Writer
 [00:02.00] 作曲：Remote Composer
 [00:10.00] 光を追い越して
 [00:16.00] 走り出そう
-''',
+''';
+      final controller = CallbookController(
+        neteaseDirectClient: NeteaseDirectClient(
+          httpClient: MockClient((_) async => http.Response('offline', 503)),
+        ),
+        qqMusicDirectClient: QqMusicDirectClient(
+          retryDelay: Duration.zero,
+          maxRetries: 0,
+          httpClient: MockClient((req) async {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            if (body.containsKey('req_0')) {
+              return _jsonResp({
+                'code': 0,
+                'req_0': {
+                  'code': 0,
+                  'data': {
+                    'sip': ['http://aqqmusic.tc.qq.com/'],
+                    'midurlinfo': [
+                      {'purl': ''},
+                    ],
+                  },
+                },
               });
             }
-            return _jsonResp({});
+            return _jsonResp({
+              'code': 0,
+              'req': {
+                'code': 0,
+                'data': {
+                  'retcode': 0,
+                  'lyric': base64Encode(utf8.encode(remoteLrc)),
+                  'trans': '',
+                },
+              },
+            });
           }),
         ),
         enableAudioOutput: false,
@@ -287,11 +306,12 @@ void main() {
         await controller.init();
         await controller.loadRemoteTrack(
           const TrackSummary(
-            id: '9001',
+            id: '009001Mid',
             title: 'Remote Test Song',
             artist: 'Test Unit',
-            platform: 'lrclib',
-            provider: 'lrclib',
+            platform: 'qqmusic',
+            provider: 'qqmusic_direct',
+            songmid: '009001Mid',
             durationMs: 90000,
           ),
         );
