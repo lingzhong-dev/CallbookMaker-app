@@ -416,6 +416,21 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                 ],
               ),
             ),
+        ] else if (c.lastSearchFeedback.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: ShapeDecoration(
+              color: scheme.surfaceContainerLow,
+              shape: AppShape.lg,
+            ),
+            child: Text(
+              c.lastSearchFeedback,
+              style: AppTextStyle.caption1.of(context).copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         ],
       ],
     );

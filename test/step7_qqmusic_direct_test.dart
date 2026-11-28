@@ -87,15 +87,24 @@ http.Response _jsonResp(Object body, {int status = 200}) => http.Response(
 
 Map<String, Object?> _qqSearchPayload(List<Map<String, Object?>> songs) => {
   'code': 0,
-  'req': {
-    'code': 0,
-    'data': {
-      'body': {
-        'song': {'list': songs},
-      },
-    },
+  'data': {
+    'song': {'list': songs},
   },
 };
+
+Map<String, Object?> _qqLyricPayload(Map<String, Object?> data) => {
+  'code': 0,
+  'req': {'code': 0, 'data': data},
+};
+
+String _extractLyricMid(http.Request req) {
+  if (req.url.path.contains('musicu.fcg')) {
+    final body = jsonDecode(req.body) as Map<String, dynamic>;
+    final param = (body['req'] as Map)['param'] as Map;
+    return (param['songMID'] ?? '').toString();
+  }
+  return req.url.queryParameters['songmid'] ?? '';
+}
 
 String _b64(String text) => base64Encode(utf8.encode(text));
 
@@ -129,11 +138,9 @@ void main() {
         retryDelay: Duration.zero,
         maxRetries: 2,
         httpClient: MockClient((req) async {
-          if (req.url.host == 'u.y.qq.com') {
+          if (req.url.path.contains('client_search_cp')) {
             searchCalls++;
-            final body = jsonDecode(req.body) as Map<String, dynamic>;
-            final query =
-                ((body['req'] as Map)['param'] as Map)['query'] as String;
+            final query = req.url.queryParameters['w'] ?? '';
             if (query == 'empty') {
               return _jsonResp(_qqSearchPayload(const []));
             }
@@ -147,15 +154,16 @@ void main() {
               return _jsonResp(
                 _qqSearchPayload([
                   {
-                    'mid': '0039MnYb0qxYhV',
-                    'id': 97773,
-                    'name': '晴天',
+                    'songmid': '0039MnYb0qxYhV',
+                    'songid': 97773,
+                    'songname': '晴天 &amp; 彩云',
                     'interval': 269,
                     'singer': [
                       {'name': '周杰伦'},
                     ],
-                    'album': {'name': '叶惠美'},
-                    'file': {'media_mid': '0039MnYb0qxYhV'},
+                    'albumname': '叶惠美',
+                    'media_mid': '0039MnYb0qxYhV',
+                    'preview': {'trybegin': 1000, 'tryend': 31000},
                   },
                 ]),
               );
@@ -164,45 +172,71 @@ void main() {
               throw TimeoutException('timed out');
             }
           }
-          final mid = req.url.queryParameters['songmid'] ?? '';
+          final mid = _extractLyricMid(req);
           if (mid == 'bad_b64') {
-            return _jsonResp({
-              'retcode': 0,
-              'lyric': '%%%not-valid-base64%%%',
-              'trans': '',
-            });
+            return _jsonResp(
+              _qqLyricPayload({
+                'retcode': 0,
+                'lyric': '%%%not-valid-base64%%%',
+                'trans': '',
+              }),
+            );
           }
           if (mid == 'qrc_xml') {
-            return _jsonResp({
-              'retcode': 0,
-              'lyric': _b64(
-                '<?xml version="1.0" encoding="utf-8"?><QrcInfos><Lyric_1 LyricContent="[0,200]word"/></QrcInfos>',
-              ),
-              'trans': '',
-            });
+            return _jsonResp(
+              _qqLyricPayload({
+                'retcode': 0,
+                'lyric': _b64(
+                  '<?xml version="1.0" encoding="utf-8"?><QrcInfos><Lyric_1 LyricContent="[0,200]word"/></QrcInfos>',
+                ),
+                'trans': '',
+              }),
+            );
           }
           if (mid == 'non_lrc') {
-            return _jsonResp({
-              'retcode': 0,
-              'lyric': _b64('Just plain un-timestamped garbled string'),
-              'trans': '',
-            });
+            return _jsonResp(
+              _qqLyricPayload({
+                'retcode': 0,
+                'lyric': _b64('Just plain un-timestamped garbled string'),
+                'trans': '',
+              }),
+            );
           }
           if (mid == 'no_lyric') {
-            return _jsonResp({'retcode': -1901, 'lyric': '', 'trans': ''});
+            return _jsonResp(
+              _qqLyricPayload({'retcode': -1901, 'lyric': '', 'trans': ''}),
+            );
           }
           if (mid == 'no_trans') {
+            return _jsonResp(
+              _qqLyricPayload({
+                'retcode': 0,
+                'lyric': _b64('[00:05.00] First line\n[00:10.00] Second line'),
+                'trans': '',
+              }),
+            );
+          }
+          if (mid == 'fallback_legacy') {
+            if (req.url.path.contains('musicu.fcg')) {
+              return http.Response('upstream down', 502);
+            }
             return _jsonResp({
               'retcode': 0,
-              'lyric': _b64('[00:05.00] First line\n[00:10.00] Second line'),
-              'trans': '',
+              'lyric': _b64('[00:05.00] Legacy fallback line'),
+              'trans': _b64(
+                '[00:00.00]QQ音乐享有本翻译作品的著作权\n[00:02.00]//\n[00:05.00] 兼容译文行',
+              ),
             });
           }
-          return _jsonResp({
-            'retcode': 0,
-            'lyric': _b64('[00:05.00] 光る空へ\n[00:12.00] 走り出そう'),
-            'trans': _b64('[00:05.00] 飞向闪耀天空\n[00:12.00] 奔跑吧'),
-          });
+          return _jsonResp(
+            _qqLyricPayload({
+              'retcode': 0,
+              'lyric': _b64('[00:05.00] 光る空へ\n[00:12.00] 走り出そう'),
+              'trans': _b64(
+                '[00:00.00]QQ音乐享有本翻译作品的著作权\n[00:05.00] 飞向闪耀天空\n[00:12.00] 奔跑吧',
+              ),
+            }),
+          );
         }),
       );
 
@@ -227,12 +261,14 @@ void main() {
         expect(searchCalls, 3);
         expect(recovered.length, 1);
         expect(recovered.first.id, '0039MnYb0qxYhV');
+        expect(recovered.first.title, '晴天 & 彩云');
         expect(recovered.first.platform, 'qqmusic');
         expect(recovered.first.provider, 'qqmusic_direct');
         expect(recovered.first.songmid, '0039MnYb0qxYhV');
         expect(recovered.first.songid, 97773);
         expect(recovered.first.mediaMid, '0039MnYb0qxYhV');
         expect(recovered.first.durationMs, 269000);
+        expect(recovered.first.audioPlayability, AudioPlayability.previewClip);
 
         // Timeout retries bounded (1 initial + 2 retries) then classifies networkOrServiceFailure.
         searchCalls = 0;
@@ -300,6 +336,11 @@ void main() {
         final noTransDetail = await client.fetchTrackDetail('no_trans');
         expect(noTransDetail.lines.length, 2);
         expect(noTransDetail.translatedLrc, isEmpty);
+
+        // PlayLyricInfo failure falls back cleanly to fcg_query_lyric_new and ignores `//` placeholders.
+        final fallbackDetail = await client.fetchTrackDetail('fallback_legacy');
+        expect(fallbackDetail.lines.length, 1);
+        expect(fallbackDetail.lines.first.text.translation, '兼容译文行');
       } finally {
         client.dispose();
       }
@@ -310,13 +351,15 @@ void main() {
       final qqClient = QqMusicDirectClient(
         retryDelay: Duration.zero,
         httpClient: MockClient((req) async {
-          return _jsonResp({
-            'retcode': 0,
-            'audioUrl': 'https://cdn.example.invalid/30s_preview.m4a',
-            'audioPlayability': 'previewClip',
-            'lyric': _b64('[00:08.00] Line One\n[00:15.00] Line Two'),
-            'trans': _b64('[00:08.00] 第一句\n[00:15.00] 第二句'),
-          });
+          return _jsonResp(
+            _qqLyricPayload({
+              'retcode': 0,
+              'audioUrl': 'https://cdn.example.invalid/30s_preview.m4a',
+              'audioPlayability': 'previewClip',
+              'lyric': _b64('[00:08.00] Line One\n[00:15.00] Line Two'),
+              'trans': _b64('[00:08.00] 第一句\n[00:15.00] 第二句'),
+            }),
+          );
         }),
       );
       final controller = _makeController(qqClient: qqClient);
@@ -363,11 +406,13 @@ void main() {
       final qqClient = QqMusicDirectClient(
         retryDelay: Duration.zero,
         httpClient: MockClient((req) async {
-          return _jsonResp({
-            'retcode': 0,
-            'lyric': _b64('[00:05.00] First line\n[00:10.00] Second line'),
-            'trans': _b64('[00:05.00] 一行\n[00:10.00] 二行'),
-          });
+          return _jsonResp(
+            _qqLyricPayload({
+              'retcode': 0,
+              'lyric': _b64('[00:05.00] First line\n[00:10.00] Second line'),
+              'trans': _b64('[00:05.00] 一行\n[00:10.00] 二行'),
+            }),
+          );
         }),
       );
       final controller = _makeController(qqClient: qqClient);
@@ -429,18 +474,17 @@ void main() {
       final qqClient = QqMusicDirectClient(
         retryDelay: Duration.zero,
         httpClient: MockClient((req) async {
-          if (req.url.host == 'u.y.qq.com') {
-            final body = jsonDecode(req.body) as Map<String, dynamic>;
-            final q = ((body['req'] as Map)['param'] as Map)['query'] as String;
+          if (req.url.path.contains('client_search_cp')) {
+            final q = req.url.queryParameters['w'] ?? '';
             if (q == 'slow_query') {
               return searchCompleter1.future;
             }
             return _jsonResp(
               _qqSearchPayload([
                 {
-                  'mid': '002FastMid',
-                  'id': 202,
-                  'name': 'Fast Result',
+                  'songmid': '002FastMid',
+                  'songid': 202,
+                  'songname': 'Fast Result',
                   'interval': 190,
                   'singer': [
                     {'name': 'Fast Artist'},
@@ -450,15 +494,17 @@ void main() {
             );
           }
 
-          final mid = req.url.queryParameters['songmid'] ?? '';
+          final mid = _extractLyricMid(req);
           if (mid == '001SlowMid') {
             return trackCompleter1.future;
           }
-          return _jsonResp({
-            'retcode': 0,
-            'lyric': _b64('[00:05.00] Fast track wins'),
-            'trans': _b64('[00:05.00] 后选胜出'),
-          });
+          return _jsonResp(
+            _qqLyricPayload({
+              'retcode': 0,
+              'lyric': _b64('[00:05.00] Fast track wins'),
+              'trans': _b64('[00:05.00] 后选胜出'),
+            }),
+          );
         }),
       );
       final controller = _makeController(qqClient: qqClient);
@@ -544,27 +590,32 @@ void main() {
         final qqClient = QqMusicDirectClient(
           retryDelay: Duration.zero,
           httpClient: MockClient((req) async {
-            if (req.url.host == 'u.y.qq.com') {
+            if (req.url.path.contains('client_search_cp')) {
+              if (req.url.queryParameters['w'] == 'empty_inline_check') {
+                return _jsonResp(_qqSearchPayload(const []));
+              }
               return _jsonResp(
                 _qqSearchPayload([
                   {
-                    'mid': '001WidgetMid',
-                    'id': 7777,
-                    'name': 'QQ Test Track',
+                    'songmid': '001WidgetMid',
+                    'songid': 7777,
+                    'songname': 'QQ Test Track',
                     'interval': 200,
                     'singer': [
                       {'name': 'QQ Artist'},
                     ],
-                    'file': {'media_mid': '001WidgetMedia'},
+                    'media_mid': '001WidgetMedia',
                   },
                 ]),
               );
             }
-            return _jsonResp({
-              'retcode': 0,
-              'lyric': _b64('[00:08.00] 星空の下で'),
-              'trans': _b64('[00:08.00] 在星空之下'),
-            });
+            return _jsonResp(
+              _qqLyricPayload({
+                'retcode': 0,
+                'lyric': _b64('[00:08.00] 星空の下で'),
+                'trans': _b64('[00:08.00] 在星空之下'),
+              }),
+            );
           }),
         );
         final controller = _makeController(qqClient: qqClient);
@@ -609,6 +660,14 @@ void main() {
                 w is prism.TextField &&
                 w.decoration?.hintText == '输入歌名或歌手...',
           );
+          // Empty search displays inline feedback below the search bar.
+          await tester.enterText(searchField, 'empty_inline_check');
+          await tester.pump();
+          await tester.tap(find.text('搜索'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.text('QQ 音乐未检索到匹配曲目'), findsOneWidget);
+
           await tester.enterText(searchField, '星空');
           await tester.pump();
           await tester.tap(find.text('搜索'));

@@ -36,8 +36,9 @@ class QqMusicApiException implements Exception {
 /// lyrics, and Chinese translation without preview clip audio pollution.
 class QqMusicDirectClient {
   QqMusicDirectClient({
-    String searchUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg',
-    String lyricUrl =
+    String searchUrl = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp',
+    String lyricUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+    String fallbackLyricUrl =
         'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
     http.Client? httpClient,
     int maxRetries = 2,
@@ -45,6 +46,7 @@ class QqMusicDirectClient {
     Duration retryDelay = const Duration(milliseconds: 120),
   }) : _searchUrl = searchUrl.trim(),
        _lyricUrl = lyricUrl.trim(),
+       _fallbackLyricUrl = fallbackLyricUrl.trim(),
        _http = httpClient ?? http.Client(),
        _maxRetries = maxRetries < 0 ? 0 : maxRetries,
        _requestTimeout = requestTimeout,
@@ -67,11 +69,15 @@ class QqMusicDirectClient {
     r'\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]',
   );
   static final RegExp _qrcWordTimingPattern = RegExp(r'\[\d+,\d+\]');
+  static final RegExp _jsonpPattern = RegExp(
+    r'^[a-zA-Z0-9_$.]+\(([\s\S]*)\);?$',
+  );
   static const Set<int> _transientUpstreamCodes = <int>{-1, 100001, 500001};
   static const Set<int> _noLyricsCodes = <int>{-1901, 1310};
 
   final String _searchUrl;
   final String _lyricUrl;
+  final String _fallbackLyricUrl;
   final http.Client _http;
   final int _maxRetries;
   final Duration _requestTimeout;
@@ -87,9 +93,36 @@ class QqMusicDirectClient {
     return value.isEmpty ? null : value;
   }
 
+  static String _decodeHtmlEntities(String input) {
+    if (!input.contains('&')) return input;
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'");
+  }
+
   static int? _parseInt(Object? raw) {
     if (raw is num) return raw.toInt();
     return int.tryParse(raw?.toString().trim() ?? '');
+  }
+
+  static Object? _decodeJsonOrJsonp(List<int> bodyBytes) {
+    final rawText = utf8.decode(bodyBytes).trim();
+    if (rawText.isEmpty) {
+      throw const FormatException('Empty JSON payload');
+    }
+    try {
+      return jsonDecode(rawText);
+    } on FormatException {
+      final match = _jsonpPattern.firstMatch(rawText);
+      if (match != null) {
+        return jsonDecode(match.group(1)!);
+      }
+      rethrow;
+    }
   }
 
   Future<T> _executeWithRetry<T>(Future<T> Function() action) async {
@@ -157,6 +190,7 @@ class QqMusicDirectClient {
         _nonEmptyTrimmed(item['title']) ??
         _nonEmptyTrimmed(item['name']) ??
         _nonEmptyTrimmed(item['songname']);
+    final title = rawTitle == null ? 'Untitled' : _decodeHtmlEntities(rawTitle);
 
     final singerList = item['singer'];
     final artistNames = <String>[];
@@ -164,24 +198,32 @@ class QqMusicDirectClient {
       for (final s in singerList) {
         if (s is Map) {
           final name = _nonEmptyTrimmed(s['name']);
-          if (name != null) artistNames.add(name);
+          if (name != null) artistNames.add(_decodeHtmlEntities(name));
         }
       }
     }
-    final artist = artistNames.isNotEmpty
+    final rawArtist = artistNames.isNotEmpty
         ? artistNames.join(' / ')
         : (_nonEmptyTrimmed(item['artist']) ?? 'Unknown Artist');
+    final artist = _decodeHtmlEntities(rawArtist);
 
     final albumObj = item['album'];
-    final album = albumObj is Map
+    final rawAlbum = albumObj is Map
         ? (_nonEmptyTrimmed(albumObj['name']) ?? '')
         : (_nonEmptyTrimmed(item['albumname']) ?? '');
+    final album = _decodeHtmlEntities(rawAlbum);
 
     final intervalNum =
         (item['interval'] as num?) ?? num.tryParse('${item['interval'] ?? ''}');
     final durationMs = secondsToDurationMs(intervalNum);
 
-    final tryEnd = _parseInt(item['try_end']) ?? 0;
+    final previewObj = item['preview'];
+    final previewTryEnd = previewObj is Map
+        ? (_parseInt(previewObj['tryend']) ??
+              _parseInt(previewObj['try_end']) ??
+              0)
+        : 0;
+    final tryEnd = _parseInt(item['try_end']) ?? previewTryEnd;
     final playability = tryEnd > 0
         ? AudioPlayability.previewClip
         : AudioPlayability.unknown;
@@ -189,7 +231,7 @@ class QqMusicDirectClient {
     return TrackSummary(
       id: primaryId,
       platform: platformId,
-      title: rawTitle ?? 'Untitled',
+      title: title,
       artist: artist,
       album: album,
       durationMs: durationMs,
@@ -213,29 +255,50 @@ class QqMusicDirectClient {
     if (cleanQuery.isEmpty) return const [];
 
     return _executeWithRetry<List<TrackSummary>>(() async {
-      final body = jsonEncode(<String, Object?>{
-        'comm': const <String, Object?>{'ct': 24, 'cv': 0},
-        'req': <String, Object?>{
-          'module': 'music.search.SearchCgiService',
-          'method': 'DoSearchForQQMusicDesktop',
-          'param': <String, Object?>{
-            'query': cleanQuery,
-            'page_num': 1,
-            'num_per_page': limit,
-            'search_type': 0,
-          },
-        },
-      });
-      final resp = await _http
-          .post(
-            Uri.parse(_searchUrl),
-            headers: <String, String>{
-              ..._defaultHeaders,
-              'Content-Type': 'application/json; charset=utf-8',
+      final searchUri = Uri.parse(_searchUrl);
+      final isMusicu = searchUri.path.contains('musicu.fcg');
+      final http.Response resp;
+      if (isMusicu) {
+        final body = jsonEncode(<String, Object?>{
+          'comm': const <String, Object?>{'ct': 24, 'cv': 0},
+          'req': <String, Object?>{
+            'module': 'music.search.SearchCgiService',
+            'method': 'DoSearchForQQMusicDesktop',
+            'param': <String, Object?>{
+              'query': cleanQuery,
+              'page_num': 1,
+              'num_per_page': limit,
+              'search_type': 0,
             },
-            body: body,
-          )
-          .timeout(_requestTimeout);
+          },
+        });
+        resp = await _http
+            .post(
+              searchUri,
+              headers: <String, String>{
+                ..._defaultHeaders,
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: body,
+            )
+            .timeout(_requestTimeout);
+      } else {
+        final uri = searchUri.replace(
+          queryParameters: <String, String>{
+            ...searchUri.queryParameters,
+            'w': cleanQuery,
+            'p': '1',
+            'n': '$limit',
+            'format': 'json',
+            'cr': '1',
+            'inCharset': 'utf8',
+            'outCharset': 'utf-8',
+          },
+        );
+        resp = await _http
+            .get(uri, headers: _defaultHeaders)
+            .timeout(_requestTimeout);
+      }
 
       if (resp.statusCode == 429 || resp.statusCode >= 500) {
         throw QqMusicApiException(
@@ -253,7 +316,7 @@ class QqMusicDirectClient {
 
       final Object? decoded;
       try {
-        decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+        decoded = _decodeJsonOrJsonp(resp.bodyBytes);
       } on FormatException {
         throw const QqMusicApiException(
           QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
@@ -385,6 +448,144 @@ class QqMusicDirectClient {
     }
   }
 
+  static String _sanitizeTranslatedLrc(String rawTransLrc) {
+    if (rawTransLrc.trim().isEmpty) return '';
+    final cleaned = <String>[];
+    for (final line in rawTransLrc.split(RegExp(r'\r\n|\r|\n'))) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final content = trimmed.replaceAll(_lrcTimestampPattern, '').trim();
+      if (content == 'QQ音乐享有本翻译作品的著作权') {
+        continue;
+      }
+      cleaned.add(trimmed);
+    }
+    return cleaned.join('\n');
+  }
+
+  Future<Map<String, dynamic>> _requestLyricPayload({
+    required String endpointUrl,
+    required String resolvedMid,
+    required int? resolvedSongId,
+  }) async {
+    final endpointUri = Uri.parse(endpointUrl);
+    final isMusicu = endpointUri.path.contains('musicu.fcg');
+    final http.Response resp;
+    if (isMusicu) {
+      final body = jsonEncode(<String, Object?>{
+        'comm': const <String, Object?>{'ct': 24, 'cv': 0},
+        'req': <String, Object?>{
+          'module': 'music.musichallSong.PlayLyricInfo',
+          'method': 'GetPlayLyricInfo',
+          'param': <String, Object?>{
+            if (resolvedMid.isNotEmpty) 'songMID': resolvedMid,
+            if (resolvedSongId != null) 'songID': resolvedSongId,
+            'trans': 1,
+            'roma': 0,
+            'qrc': 0,
+          },
+        },
+      });
+      resp = await _http
+          .post(
+            endpointUri,
+            headers: <String, String>{
+              ..._defaultHeaders,
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: body,
+          )
+          .timeout(_requestTimeout);
+    } else {
+      final queryParams = <String, String>{
+        if (resolvedMid.isNotEmpty) 'songmid': resolvedMid,
+        if (resolvedSongId != null) 'musicid': '$resolvedSongId',
+        'format': 'json',
+        'nobase64': '0',
+        'g_tk': '5381',
+        'inCharset': 'utf8',
+        'outCharset': 'utf-8',
+      };
+      final uri = endpointUri.replace(queryParameters: queryParams);
+      resp = await _http
+          .get(uri, headers: _defaultHeaders)
+          .timeout(_requestTimeout);
+    }
+
+    if (resp.statusCode == 429 || resp.statusCode >= 500) {
+      throw QqMusicApiException(
+        QqMusicErrorKind.networkOrServiceFailure,
+        'QQ 音乐歌词服务暂不可用 (HTTP ${resp.statusCode})',
+        retryable: true,
+      );
+    }
+    if (resp.statusCode != 200) {
+      throw QqMusicApiException(
+        QqMusicErrorKind.networkOrServiceFailure,
+        'QQ 音乐获取歌词失败 (HTTP ${resp.statusCode})',
+      );
+    }
+
+    final Object? decoded;
+    try {
+      decoded = _decodeJsonOrJsonp(resp.bodyBytes);
+    } on FormatException {
+      throw const QqMusicApiException(
+        QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
+        'QQ 音乐歌词返回了无效 JSON',
+      );
+    }
+    if (decoded is! Map<dynamic, dynamic>) {
+      throw const QqMusicApiException(
+        QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
+        'QQ 音乐歌词响应结构异常',
+      );
+    }
+
+    final topMap = Map<String, dynamic>.from(decoded);
+    if (isMusicu && topMap['req'] is Map) {
+      final topCode = _parseInt(topMap['code']) ?? 0;
+      if (topCode != 0) {
+        final transient = _transientUpstreamCodes.contains(topCode);
+        throw QqMusicApiException(
+          QqMusicErrorKind.networkOrServiceFailure,
+          transient
+              ? 'QQ 音乐歌词服务繁忙 (code=$topCode)'
+              : 'QQ 音乐歌词接口错误 (code=$topCode)',
+          retryable: transient,
+        );
+      }
+      final reqMap = Map<String, dynamic>.from(topMap['req'] as Map);
+      final reqCode = _parseInt(reqMap['code']) ?? 0;
+      if (_noLyricsCodes.contains(reqCode)) {
+        throw const QqMusicApiException(
+          QqMusicErrorKind.noLyrics,
+          '该曲目在 QQ 音乐暂无歌词',
+        );
+      }
+      if (reqCode != 0) {
+        final transient = _transientUpstreamCodes.contains(reqCode);
+        throw QqMusicApiException(
+          QqMusicErrorKind.networkOrServiceFailure,
+          transient
+              ? 'QQ 音乐歌词服务繁忙 (code=$reqCode)'
+              : 'QQ 音乐歌词接口错误 (code=$reqCode)',
+          retryable: transient,
+        );
+      }
+      final dataObj = reqMap['data'];
+      if (dataObj is! Map) {
+        throw const QqMusicApiException(
+          QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
+          'QQ 音乐歌词缺少 data 字段',
+        );
+      }
+      return Map<String, dynamic>.from(dataObj);
+    }
+
+    return topMap;
+  }
+
   /// Fetches normal LRC lyrics and optional Chinese translation for a QQ Music track.
   Future<TrackDetailResponse> fetchTrackDetail(
     String trackId, {
@@ -409,52 +610,28 @@ class QqMusicDirectClient {
     }
 
     return _executeWithRetry<TrackDetailResponse>(() async {
-      final queryParams = <String, String>{
-        if (resolvedMid.isNotEmpty) 'songmid': resolvedMid,
-        if (resolvedSongId != null) 'musicid': '$resolvedSongId',
-        'format': 'json',
-        'nobase64': '0',
-        'g_tk': '5381',
-        'inCharset': 'utf8',
-        'outCharset': 'utf-8',
-      };
-      final uri = Uri.parse(_lyricUrl).replace(queryParameters: queryParams);
-      final resp = await _http
-          .get(uri, headers: _defaultHeaders)
-          .timeout(_requestTimeout);
-
-      if (resp.statusCode == 429 || resp.statusCode >= 500) {
-        throw QqMusicApiException(
-          QqMusicErrorKind.networkOrServiceFailure,
-          'QQ 音乐歌词服务暂不可用 (HTTP ${resp.statusCode})',
-          retryable: true,
-        );
-      }
-      if (resp.statusCode != 200) {
-        throw QqMusicApiException(
-          QqMusicErrorKind.networkOrServiceFailure,
-          'QQ 音乐获取歌词失败 (HTTP ${resp.statusCode})',
-        );
-      }
-
-      final Object? decoded;
+      Map<String, dynamic> payload;
       try {
-        decoded = jsonDecode(utf8.decode(resp.bodyBytes));
-      } on FormatException {
-        throw const QqMusicApiException(
-          QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
-          'QQ 音乐歌词返回了无效 JSON',
+        payload = await _requestLyricPayload(
+          endpointUrl: _lyricUrl,
+          resolvedMid: resolvedMid,
+          resolvedSongId: resolvedSongId,
         );
-      }
-      if (decoded is! Map<dynamic, dynamic>) {
-        throw const QqMusicApiException(
-          QqMusicErrorKind.badPayloadOrBase64OrNonLrc,
-          'QQ 音乐歌词响应结构异常',
+      } on QqMusicApiException catch (err) {
+        final canFallback =
+            _fallbackLyricUrl.isNotEmpty &&
+            _fallbackLyricUrl != _lyricUrl &&
+            err.kind == QqMusicErrorKind.networkOrServiceFailure;
+        if (!canFallback) rethrow;
+        payload = await _requestLyricPayload(
+          endpointUrl: _fallbackLyricUrl,
+          resolvedMid: resolvedMid,
+          resolvedSongId: resolvedSongId,
         );
       }
 
       final retcode =
-          _parseInt(decoded['retcode']) ?? _parseInt(decoded['code']) ?? 0;
+          _parseInt(payload['retcode']) ?? _parseInt(payload['code']) ?? 0;
       if (_noLyricsCodes.contains(retcode)) {
         throw const QqMusicApiException(
           QqMusicErrorKind.noLyrics,
@@ -472,7 +649,26 @@ class QqMusicDirectClient {
         );
       }
 
-      final rawBase64Lyric = decoded['lyric']?.toString() ?? '';
+      var rawBase64Lyric = payload['lyric']?.toString() ?? '';
+      if (rawBase64Lyric.trim().isEmpty &&
+          _fallbackLyricUrl.isNotEmpty &&
+          _fallbackLyricUrl != _lyricUrl) {
+        final fallbackPayload = await _requestLyricPayload(
+          endpointUrl: _fallbackLyricUrl,
+          resolvedMid: resolvedMid,
+          resolvedSongId: resolvedSongId,
+        );
+        final fbRet =
+            _parseInt(fallbackPayload['retcode']) ??
+            _parseInt(fallbackPayload['code']) ??
+            0;
+        if (fbRet == 0 &&
+            (fallbackPayload['lyric']?.toString().trim().isNotEmpty ?? false)) {
+          payload = fallbackPayload;
+          rawBase64Lyric = payload['lyric']?.toString() ?? '';
+        }
+      }
+
       if (rawBase64Lyric.trim().isEmpty) {
         throw const QqMusicApiException(
           QqMusicErrorKind.noLyrics,
@@ -483,13 +679,14 @@ class QqMusicDirectClient {
       final rawLrc = _decodeStrictBase64Utf8(rawBase64Lyric, label: '原词');
       _validateNormalLrcFormat(rawLrc);
 
-      final rawBase64Trans = decoded['trans']?.toString() ?? '';
-      final translatedLrc = rawBase64Trans.trim().isEmpty
+      final rawBase64Trans = payload['trans']?.toString() ?? '';
+      final decodedTrans = rawBase64Trans.trim().isEmpty
           ? ''
           : _decodeStrictBase64Utf8(rawBase64Trans, label: '译文');
+      final translatedLrc = _sanitizeTranslatedLrc(decodedTrans);
 
-      final rawAudioUrl = _nonEmptyTrimmed(decoded['audioUrl']) ?? '';
-      final rawPlayability = decoded['audioPlayability']?.toString();
+      final rawAudioUrl = _nonEmptyTrimmed(payload['audioUrl']) ?? '';
+      final rawPlayability = payload['audioPlayability']?.toString();
       final playability = rawPlayability != null
           ? AudioPlayability.fromJson(rawPlayability)
           : AudioPlayability.unplayable;

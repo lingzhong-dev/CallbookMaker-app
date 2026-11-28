@@ -139,14 +139,14 @@ final List<({_CreditField field, RegExp pattern})> _creditLabelRules = [
   (
     field: _CreditField.lyricist,
     pattern: RegExp(
-      r'^\s*(?:作词|作詞|lyricist|lyrics(?:\s+by)?|words(?:\s+by)?)\s*[:：]\s*(.+?)\s*$',
+      r'^\s*(?:作词|作詞|词|詞|lyricist|lyrics(?:\s+by)?|words(?:\s+by)?)\s*[:：]\s*(.+?)\s*$',
       caseSensitive: false,
     ),
   ),
   (
     field: _CreditField.composer,
     pattern: RegExp(
-      r'^\s*(?:作曲|composer|music(?:\s+by)?)\s*[:：]\s*(.+?)\s*$',
+      r'^\s*(?:作曲|曲|composer|music(?:\s+by)?)\s*[:：]\s*(.+?)\s*$',
       caseSensitive: false,
     ),
   ),
@@ -412,8 +412,9 @@ Map<int, String> _parseAuxiliaryLrcMap(String rawLrc) {
     if (matches.isEmpty) continue;
     final cleanText = trimmed.replaceAll(_lrcTimestampPattern, '').trim();
     if (cleanText.isEmpty) continue;
+    final normalized = cleanText == '//' ? '' : cleanText;
     for (final m in matches) {
-      map[_matchToMs(m)] = cleanText;
+      map[_matchToMs(m)] = normalized;
     }
   }
   return map;
@@ -430,6 +431,7 @@ String? _findNearestTimestampText(Map<int, String> map, int targetMs) {
       best = entry.value;
     }
   }
+  if (best == null || best.isEmpty) return null;
   return best;
 }
 

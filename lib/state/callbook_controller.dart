@@ -274,6 +274,7 @@ class CallbookController extends ChangeNotifier {
   int _trackLoadSeq = 0;
   QqMusicErrorKind? _lastSearchErrorKind;
   QqMusicErrorKind? _lastTrackLoadErrorKind;
+  String _lastSearchFeedback = '';
   bool _isPracticeMode = false;
   bool _followPlayback = true;
   bool _followPausedByScrollTop = false;
@@ -437,6 +438,7 @@ class CallbookController extends ChangeNotifier {
   bool get isSearching => _isSearching;
   QqMusicErrorKind? get lastSearchErrorKind => _lastSearchErrorKind;
   QqMusicErrorKind? get lastTrackLoadErrorKind => _lastTrackLoadErrorKind;
+  String get lastSearchFeedback => _lastSearchFeedback;
   bool get isConfiguringGateway => _isConfiguringGateway;
   bool get offlineRubyEnabled => _offlineRubyEnabled;
   bool get preferNeteaseRomaLrc => _preferNeteaseRomaLrc;
@@ -3263,6 +3265,7 @@ class CallbookController extends ChangeNotifier {
     if (cleanQuery.isEmpty) return;
     final searchSeq = ++_searchSeq;
     _lastSearchErrorKind = null;
+    _lastSearchFeedback = '';
     _isSearching = true;
     _gatewayNotifier.notifyListeners();
     notifyListeners();
@@ -3274,16 +3277,19 @@ class CallbookController extends ChangeNotifier {
           _searchResults = results;
           if (results.isEmpty) {
             _lastSearchErrorKind = QqMusicErrorKind.noResults;
-            setStatus('QQ 音乐未检索到匹配曲目');
+            _lastSearchFeedback = 'QQ 音乐未检索到匹配曲目';
+            setStatus(_lastSearchFeedback);
           } else {
             _lastSearchErrorKind = null;
+            _lastSearchFeedback = '';
             setStatus('搜索完成 (QQ 音乐直连) · ${results.length} 首');
           }
         } on QqMusicApiException catch (err) {
           if (_disposed || searchSeq != _searchSeq) return;
           _searchResults = const [];
           _lastSearchErrorKind = err.kind;
-          setStatus('QQ 音乐搜索失败：${err.message}');
+          _lastSearchFeedback = 'QQ 音乐搜索失败：${err.message}';
+          setStatus(_lastSearchFeedback);
         }
         return;
       }
@@ -3292,7 +3298,12 @@ class CallbookController extends ChangeNotifier {
         final results = await _lrclibDirect.searchTracks(cleanQuery);
         if (_disposed || searchSeq != _searchSeq) return;
         _searchResults = results;
-        setStatus('搜索完成 (LRCLIB 直连) · ${results.length} 首');
+        _lastSearchFeedback = results.isEmpty ? 'LRCLIB 未检索到匹配曲目' : '';
+        setStatus(
+          results.isEmpty
+              ? _lastSearchFeedback
+              : '搜索完成 (LRCLIB 直连) · ${results.length} 首',
+        );
         return;
       }
 
@@ -3303,7 +3314,12 @@ class CallbookController extends ChangeNotifier {
         );
         if (_disposed || searchSeq != _searchSeq) return;
         _searchResults = directResults;
-        setStatus('搜索完成 (网易云纯 Dart 直连) · ${directResults.length} 首');
+        _lastSearchFeedback = directResults.isEmpty ? '网易云直连未检索到匹配曲目' : '';
+        setStatus(
+          directResults.isEmpty
+              ? _lastSearchFeedback
+              : '搜索完成 (网易云纯 Dart 直连) · ${directResults.length} 首',
+        );
         return;
       }
 
@@ -3316,6 +3332,7 @@ class CallbookController extends ChangeNotifier {
         if (_disposed || searchSeq != _searchSeq) return;
         if (neteaseResults.isNotEmpty) {
           _searchResults = neteaseResults;
+          _lastSearchFeedback = '';
           setStatus('搜索完成 (网易云纯 Dart 直连) · ${neteaseResults.length} 首');
           return;
         }
@@ -3329,6 +3346,7 @@ class CallbookController extends ChangeNotifier {
         if (_disposed || searchSeq != _searchSeq) return;
         if (lrclibResults.isNotEmpty) {
           _searchResults = lrclibResults;
+          _lastSearchFeedback = '';
           setStatus('搜索完成 (LRCLIB 直连) · ${lrclibResults.length} 首');
           return;
         }
@@ -3338,11 +3356,13 @@ class CallbookController extends ChangeNotifier {
       }
 
       _searchResults = const [];
-      setStatus('未检索到匹配曲目，可尝试切换音源或使用「默认曲库」/「本地音轨 + LRC」');
+      _lastSearchFeedback = '未检索到匹配曲目，可尝试切换音源或使用「默认曲库」/「本地音轨 + LRC」';
+      setStatus(_lastSearchFeedback);
     } catch (err) {
       if (_disposed || searchSeq != _searchSeq) return;
       _lastSearchErrorKind = QqMusicErrorKind.networkOrServiceFailure;
-      setStatus('搜索失败：$err');
+      _lastSearchFeedback = '搜索失败：$err';
+      setStatus(_lastSearchFeedback);
     } finally {
       if (!_disposed && searchSeq == _searchSeq) {
         _isSearching = false;
