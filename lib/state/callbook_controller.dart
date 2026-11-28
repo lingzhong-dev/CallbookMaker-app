@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,8 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../data/default_songs.dart';
 import '../models/callbook_models.dart';
+import '../platform/app_platform.dart';
+import '../services/app_update_service.dart';
 import '../services/audio_metronome_service.dart';
 import '../services/audio_pcm_decoder.dart';
 import '../services/bounded_audio_fetcher.dart';
@@ -142,6 +145,8 @@ class CallbookController extends ChangeNotifier {
     JapaneseRubyAnnotator? rubyAnnotator,
     BoundedAudioFetcher? audioFetcher,
     AudioPcmDecoder? audioPcmDecoder,
+    AppUpdateService? appUpdateService,
+    bool? allowStartupUpdateCheck,
     bool enableAudioOutput = true,
     MonotonicClock? audioClock,
   }) : _storage = storage ?? ProjectStorage(),
@@ -151,7 +156,11 @@ class CallbookController extends ChangeNotifier {
        _rubyAnnotator = rubyAnnotator ?? JapaneseRubyAnnotator.instance,
        _audioFetcher = audioFetcher ?? BoundedAudioFetcher(),
        _audioPcmDecoder = audioPcmDecoder ?? AudioPcmDecoder(),
+       _appUpdateService = appUpdateService ?? AppUpdateService(),
+       _allowStartupUpdateCheck =
+           allowStartupUpdateCheck ?? !AppPlatform.isWidgetTest,
        _snapClock = audioClock {
+    _includeBetaUpdates = _appUpdateService.isCurrentVersionBeta;
     _snapClock?.start();
     if (_snapClock == null) {
       _snapFallbackWatch.start();
@@ -198,6 +207,8 @@ class CallbookController extends ChangeNotifier {
   late final JapaneseRubyAnnotator _rubyAnnotator;
   late final BoundedAudioFetcher _audioFetcher;
   late final AudioPcmDecoder _audioPcmDecoder;
+  late final AppUpdateService _appUpdateService;
+  final bool _allowStartupUpdateCheck;
   late final AudioMetronomeService _audio;
 
   // Scoped sub-notifiers to keep high-frequency playback/status updates from
@@ -212,6 +223,10 @@ class CallbookController extends ChangeNotifier {
   final ChangeNotifier _playbackSyncNotifier = ChangeNotifier();
   final ChangeNotifier _beatNotifier = ChangeNotifier();
   final ChangeNotifier _initNotifier = ChangeNotifier();
+  final ChangeNotifier _updateNotifier = ChangeNotifier();
+  final ValueNotifier<AppReleaseInfo?> _startupUpdatePromptNotifier =
+      ValueNotifier<AppReleaseInfo?>(null);
+  final ValueNotifier<int> _updateDialogSignal = ValueNotifier<int>(0);
   final ValueNotifier<String?> _playingLineIdNotifier = ValueNotifier<String?>(null);
   final ValueNotifier<String?> _upcomingLineIdNotifier = ValueNotifier<String?>(null);
   final ValueNotifier<bool> _isPlayingNotifier = ValueNotifier<bool>(false);
@@ -339,6 +354,23 @@ class CallbookController extends ChangeNotifier {
   Timer? _persistTimer;
   AppLifecycleListener? _lifecycleListener;
 
+  // App update state
+  bool _autoCheckUpdates = true;
+  bool _includeBetaUpdates = false;
+  String? _skippedUpdateVersion;
+  bool _isCheckingUpdate = false;
+  bool _isDownloadingUpdate = false;
+  bool _isInstallingUpdate = false;
+  int _updateReceivedBytes = 0;
+  int _updateTotalBytes = 0;
+  AppReleaseInfo? _availableUpdate;
+  File? _downloadedUpdateFile;
+  String? _downloadedUpdateTag;
+  String? _updateError;
+  DateTime? _lastUpdateCheckedAt;
+  bool _startupUpdateCheckDispatched = false;
+  UpdateDownloadCancelToken? _updateCancelToken;
+
   // Scoped listenables
   Listenable get themeListenable => _themeNotifier;
   Listenable get routeListenable => _routeNotifier;
@@ -350,6 +382,10 @@ class CallbookController extends ChangeNotifier {
   Listenable get playbackSyncListenable => _playbackSyncNotifier;
   Listenable get beatListenable => _beatNotifier;
   Listenable get initListenable => _initNotifier;
+  Listenable get updateListenable => _updateNotifier;
+  ValueListenable<AppReleaseInfo?> get startupUpdatePromptListenable =>
+      _startupUpdatePromptNotifier;
+  ValueListenable<int> get updateDialogSignal => _updateDialogSignal;
   ValueListenable<String?> get playingLineIdListenable => _playingLineIdNotifier;
   ValueListenable<String?> get upcomingLineIdListenable => _upcomingLineIdNotifier;
   ValueListenable<bool> get isPlayingListenable => _isPlayingNotifier;
@@ -361,6 +397,31 @@ class CallbookController extends ChangeNotifier {
 
   // Getters
   bool get isLocalInitDone => _localInitDone;
+  String get appVersion => _appUpdateService.currentVersionRaw;
+  bool get isCurrentBuildBeta => _appUpdateService.isCurrentVersionBeta;
+  bool get autoCheckUpdates => _autoCheckUpdates;
+  bool get includeBetaUpdates => _includeBetaUpdates;
+  String? get skippedUpdateVersion => _skippedUpdateVersion;
+  bool get isCheckingUpdate => _isCheckingUpdate;
+  bool get isDownloadingUpdate => _isDownloadingUpdate;
+  bool get isInstallingUpdate => _isInstallingUpdate;
+  int get updateReceivedBytes => _updateReceivedBytes;
+  int get updateTotalBytes => _updateTotalBytes;
+  double? get updateDownloadProgress => _updateTotalBytes > 0
+      ? (_updateReceivedBytes / _updateTotalBytes).clamp(0.0, 1.0)
+      : null;
+  AppReleaseInfo? get availableUpdate => _availableUpdate;
+  bool get hasAvailableUpdate => _availableUpdate != null;
+  bool get isAvailableUpdateSkipped =>
+      _availableUpdate != null &&
+      _skippedUpdateVersion != null &&
+      _skippedUpdateVersion == _availableUpdate!.tagName;
+  bool get hasDownloadedUpdateForAvailable =>
+      _availableUpdate != null &&
+      _downloadedUpdateFile != null &&
+      _downloadedUpdateTag == _availableUpdate!.tagName;
+  String? get updateError => _updateError;
+  DateTime? get lastUpdateCheckedAt => _lastUpdateCheckedAt;
   bool get isFetchingLyrics => _isFetchingLyrics;
   bool get followPausedByScrollTop => _followPausedByScrollTop;
   CallProject get project => _project;
@@ -973,6 +1034,11 @@ class CallbookController extends ChangeNotifier {
       _invalidateThemeCache();
     }
     _cueOutputCompensationMs = await _storage.loadCueOutputCompensationMs();
+    _autoCheckUpdates = await _storage.loadAutoCheckUpdates();
+    final savedIncludeBeta = await _storage.loadIncludeBetaUpdates();
+    _includeBetaUpdates =
+        savedIncludeBeta ?? _appUpdateService.isCurrentVersionBeta;
+    _skippedUpdateVersion = await _storage.loadSkippedUpdateVersion();
 
     final hasRawSavedProject = await _storage.hasSavedProjectKey();
     final savedProj = await _storage.loadProject();
@@ -1088,6 +1154,7 @@ class CallbookController extends ChangeNotifier {
     _projectNotifier.notifyListeners();
     _archiveNotifier.notifyListeners();
     _gatewayNotifier.notifyListeners();
+    _updateNotifier.notifyListeners();
     notifyListeners();
 
     final initSeq = ++_sourceSwitchSeq;
@@ -1110,6 +1177,270 @@ class CallbookController extends ChangeNotifier {
     if (!_disposed && initSeq == _sourceSwitchSeq) {
       _playbackNotifier.notifyListeners();
       notifyListeners();
+    }
+    if (!_disposed &&
+        !_startupUpdateCheckDispatched &&
+        _autoCheckUpdates &&
+        _allowStartupUpdateCheck) {
+      _startupUpdateCheckDispatched = true;
+      unawaited(checkForUpdates(silent: true));
+    }
+  }
+
+  void requestOpenUpdateDialog() {
+    if (_disposed) return;
+    _updateDialogSignal.value++;
+  }
+
+  void setAutoCheckUpdates(bool enabled) {
+    if (_autoCheckUpdates == enabled) return;
+    _autoCheckUpdates = enabled;
+    unawaited(_storage.saveAutoCheckUpdates(enabled));
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+  }
+
+  void setIncludeBetaUpdates(bool enabled) {
+    if (_includeBetaUpdates == enabled) return;
+    _includeBetaUpdates = enabled;
+    _updateError = null;
+    unawaited(_storage.saveIncludeBetaUpdates(enabled));
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+  }
+
+  Future<void> skipUpdateVersion(String tagName) async {
+    final trimmed = tagName.trim();
+    if (trimmed.isEmpty) return;
+    _skippedUpdateVersion = trimmed;
+    if (_startupUpdatePromptNotifier.value?.tagName == trimmed) {
+      _startupUpdatePromptNotifier.value = null;
+    }
+    await _storage.saveSkippedUpdateVersion(trimmed);
+    setStatus('已跳过版本 $trimmed');
+    notify('已跳过版本 $trimmed', level: prism.BannerLevel.info);
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+  }
+
+  Future<void> clearSkippedUpdateVersion() async {
+    if (_skippedUpdateVersion == null) return;
+    _skippedUpdateVersion = null;
+    await _storage.saveSkippedUpdateVersion(null);
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+  }
+
+  Future<AppUpdateCheckResult?> checkForUpdates({bool silent = false}) async {
+    if (_disposed || _isCheckingUpdate) return null;
+    _isCheckingUpdate = true;
+    _updateError = null;
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+
+    try {
+      final result = await _appUpdateService.checkForUpdates(
+        includePrerelease: _includeBetaUpdates,
+      );
+      if (_disposed) return null;
+      _lastUpdateCheckedAt = result.checkedAt;
+      _availableUpdate = result.hasUpdate ? result.latestRelease : null;
+      if (_availableUpdate == null ||
+          _downloadedUpdateTag != _availableUpdate!.tagName) {
+        _downloadedUpdateFile = null;
+        _downloadedUpdateTag = null;
+      }
+
+      if (result.hasUpdate && result.latestRelease != null) {
+        final release = result.latestRelease!;
+        if (silent) {
+          if (_skippedUpdateVersion != release.tagName) {
+            _startupUpdatePromptNotifier.value = release;
+          }
+        } else {
+          setStatus('发现新版本 ${release.displayVersion}');
+        }
+      } else {
+        _startupUpdatePromptNotifier.value = null;
+        if (!silent) {
+          setStatus('当前已是最新版本 ($appVersion)');
+          notify(
+            '当前已是最新版本 ($appVersion)',
+            level: prism.BannerLevel.success,
+          );
+        }
+      }
+      return result;
+    } on AppUpdateException catch (e) {
+      if (_disposed) return null;
+      _updateError = e.message;
+      if (!silent) {
+        setStatus(e.message);
+        notify(e.message, level: prism.BannerLevel.error);
+      }
+      return null;
+    } catch (e) {
+      if (_disposed) return null;
+      final message = '检查更新失败：$e';
+      _updateError = message;
+      if (!silent) {
+        setStatus(message);
+        notify(message, level: prism.BannerLevel.error);
+      }
+      return null;
+    } finally {
+      if (!_disposed) {
+        _isCheckingUpdate = false;
+        _updateNotifier.notifyListeners();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<UpdateInstallOutcome?> downloadAndInstallUpdate() async {
+    if (_disposed || _isDownloadingUpdate || _isInstallingUpdate) return null;
+    final release = _availableUpdate;
+    final asset = release?.asset;
+    if (release == null || asset == null) {
+      _updateError = '当前平台暂无可直接安装的安装包，请通过浏览器打开 Release 页面下载。';
+      _updateNotifier.notifyListeners();
+      notifyListeners();
+      return null;
+    }
+
+    if (hasDownloadedUpdateForAvailable &&
+        await _downloadedUpdateFile!.exists()) {
+      return _launchDownloadedInstaller(_downloadedUpdateFile!);
+    }
+
+    final cancelToken = UpdateDownloadCancelToken();
+    _updateCancelToken = cancelToken;
+    _isDownloadingUpdate = true;
+    _updateReceivedBytes = 0;
+    _updateTotalBytes = asset.sizeBytes;
+    _updateError = null;
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+
+    var lastNotifiedBytes = -1;
+    var lastNotifiedMs = 0;
+    final throttleWatch = Stopwatch()..start();
+
+    try {
+      final downloadedFile = await _appUpdateService.downloadAsset(
+        asset,
+        cancelToken: cancelToken,
+        onProgress: (received, total) {
+          if (_disposed) return;
+          _updateReceivedBytes = received;
+          _updateTotalBytes = total;
+          final nowMs = throttleWatch.elapsedMilliseconds;
+          final isSmallPayload = total > 0 && total <= 64 * 1024;
+          final isComplete = total > 0 && received >= total;
+          final shouldNotify = isSmallPayload ||
+              isComplete ||
+              lastNotifiedBytes < 0 ||
+              (received - lastNotifiedBytes) >= 32 * 1024 ||
+              (nowMs - lastNotifiedMs) >= 80;
+          if (shouldNotify) {
+            lastNotifiedBytes = received;
+            lastNotifiedMs = nowMs;
+            _updateNotifier.notifyListeners();
+          }
+        },
+      );
+      if (_disposed) return null;
+
+      _downloadedUpdateFile = downloadedFile;
+      _downloadedUpdateTag = release.tagName;
+      _isDownloadingUpdate = false;
+      _updateCancelToken = null;
+      _updateNotifier.notifyListeners();
+      notifyListeners();
+
+      return await _launchDownloadedInstaller(downloadedFile);
+    } on UpdateDownloadCancelledException {
+      if (_disposed) return null;
+      _isDownloadingUpdate = false;
+      _updateCancelToken = null;
+      _updateReceivedBytes = 0;
+      _updateTotalBytes = 0;
+      setStatus('已取消更新下载');
+      notify('已取消更新下载', level: prism.BannerLevel.info);
+      _updateNotifier.notifyListeners();
+      notifyListeners();
+      return null;
+    } on AppUpdateException catch (e) {
+      if (_disposed) return null;
+      _isDownloadingUpdate = false;
+      _updateCancelToken = null;
+      _updateError = e.message;
+      setStatus(e.message);
+      notify(e.message, level: prism.BannerLevel.error);
+      _updateNotifier.notifyListeners();
+      notifyListeners();
+      return null;
+    } catch (e) {
+      if (_disposed) return null;
+      _isDownloadingUpdate = false;
+      _updateCancelToken = null;
+      final message = '下载安装包失败：$e';
+      _updateError = message;
+      setStatus(message);
+      notify(message, level: prism.BannerLevel.error);
+      _updateNotifier.notifyListeners();
+      notifyListeners();
+      return null;
+    }
+  }
+
+  void cancelUpdateDownload() {
+    _updateCancelToken?.cancel();
+  }
+
+  Future<UpdateInstallOutcome?> _launchDownloadedInstaller(File file) async {
+    if (_disposed) return null;
+    _isInstallingUpdate = true;
+    _updateError = null;
+    _updateNotifier.notifyListeners();
+    notifyListeners();
+
+    try {
+      final outcome = await _appUpdateService.launchInstaller(file);
+      if (_disposed) return outcome;
+      switch (outcome) {
+        case UpdateInstallOutcome.launched:
+          setStatus('已拉起安装程序，请按系统提示完成更新');
+          notify('已拉起安装程序', level: prism.BannerLevel.success);
+        case UpdateInstallOutcome.permissionRequired:
+          _updateError =
+              '请在系统设置中允许 CallbookMaker 安装未知来源应用，授权后返回点击「立即安装」即可原地更新。';
+          setStatus('需要允许安装未知来源应用');
+          notify('请允许安装未知来源应用后重试', level: prism.BannerLevel.warning);
+        case UpdateInstallOutcome.unsupported:
+          _updateError = '当前平台暂不支持应用内自动安装，请使用浏览器打开 Release 页面下载。';
+          setStatus(_updateError!);
+      }
+      return outcome;
+    } on AppUpdateException catch (e) {
+      if (_disposed) return null;
+      _updateError = e.message;
+      setStatus(e.message);
+      notify(e.message, level: prism.BannerLevel.error);
+      return null;
+    } catch (e) {
+      if (_disposed) return null;
+      final message = '拉起安装程序失败：$e';
+      _updateError = message;
+      setStatus(message);
+      notify(message, level: prism.BannerLevel.error);
+      return null;
+    } finally {
+      if (!_disposed) {
+        _isInstallingUpdate = false;
+        _updateNotifier.notifyListeners();
+        notifyListeners();
+      }
     }
   }
 
@@ -4532,6 +4863,7 @@ class CallbookController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _updateCancelToken?.cancel();
     _persistTimer?.cancel();
     _lifecycleListener?.dispose();
     _lifecycleListener = null;
@@ -4550,6 +4882,9 @@ class CallbookController extends ChangeNotifier {
     _playbackSyncNotifier.dispose();
     _beatNotifier.dispose();
     _initNotifier.dispose();
+    _updateNotifier.dispose();
+    _startupUpdatePromptNotifier.dispose();
+    _updateDialogSignal.dispose();
     _playingLineIdNotifier.dispose();
     _upcomingLineIdNotifier.dispose();
     _isPlayingNotifier.dispose();

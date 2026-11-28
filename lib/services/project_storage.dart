@@ -16,6 +16,48 @@ class ProjectStorage {
   static const _onboardingKey = 'live_call_studio_onboarding_v1';
   static const _cueOutputCompensationMsKey =
       'live_call_studio_cue_output_offset_ms_v1';
+  static const _autoCheckUpdatesKey =
+      'live_call_studio_auto_check_updates_v1';
+  static const _includeBetaUpdatesKey =
+      'live_call_studio_include_beta_updates_v1';
+  static const _skippedUpdateVersionKey =
+      'live_call_studio_skipped_update_version_v1';
+
+  Future<bool> loadAutoCheckUpdates() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_autoCheckUpdatesKey) ?? true;
+  }
+
+  Future<void> saveAutoCheckUpdates(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoCheckUpdatesKey, enabled);
+  }
+
+  Future<bool?> loadIncludeBetaUpdates() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_includeBetaUpdatesKey);
+  }
+
+  Future<void> saveIncludeBetaUpdates(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_includeBetaUpdatesKey, enabled);
+  }
+
+  Future<String?> loadSkippedUpdateVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_skippedUpdateVersionKey)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  Future<void> saveSkippedUpdateVersion(String? versionTag) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = versionTag?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      await prefs.remove(_skippedUpdateVersionKey);
+    } else {
+      await prefs.setString(_skippedUpdateVersionKey, trimmed);
+    }
+  }
 
   Future<int> loadCueOutputCompensationMs() async {
     final prefs = await SharedPreferences.getInstance();

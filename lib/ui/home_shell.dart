@@ -17,6 +17,7 @@ import 'practice_overlay.dart';
 import 'theme/app_motion.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/app_dialog.dart';
+import 'widgets/app_update_dialog.dart';
 import 'widgets/audio_source_panel.dart';
 import 'widgets/call_badge_pill.dart';
 import 'widgets/call_preset_dialogs.dart';
@@ -34,6 +35,8 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   bool _mobileQuickTrayOpen = true;
   int _lastBannerId = 0;
+  String? _shownStartupUpdateTag;
+  bool _isUpdateDialogOpen = false;
   late bool _practiceMounted = widget.controller.isPracticeMode;
   late bool _onboardingMounted = widget.controller.showOnboarding;
   late final AnimationController _quickTrayCtrl = AnimationController(
@@ -59,6 +62,15 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
     widget.controller.bannerListenable.addListener(_handleBannerEvent);
     widget.controller.routeListenable.addListener(_handleRouteOrOverlayChange);
+    widget.controller.startupUpdatePromptListenable.addListener(
+      _handleStartupUpdatePrompt,
+    );
+    widget.controller.updateDialogSignal.addListener(_handleUpdateDialogSignal);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _handleStartupUpdatePrompt();
+      }
+    });
   }
 
   @override
@@ -78,10 +90,23 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       oldWidget.controller.routeListenable.removeListener(
         _handleRouteOrOverlayChange,
       );
+      oldWidget.controller.startupUpdatePromptListenable.removeListener(
+        _handleStartupUpdatePrompt,
+      );
+      oldWidget.controller.updateDialogSignal.removeListener(
+        _handleUpdateDialogSignal,
+      );
       widget.controller.bannerListenable.addListener(_handleBannerEvent);
       widget.controller.routeListenable.addListener(
         _handleRouteOrOverlayChange,
       );
+      widget.controller.startupUpdatePromptListenable.addListener(
+        _handleStartupUpdatePrompt,
+      );
+      widget.controller.updateDialogSignal.addListener(
+        _handleUpdateDialogSignal,
+      );
+      _shownStartupUpdateTag = null;
       _practiceMounted = widget.controller.isPracticeMode;
       _onboardingMounted = widget.controller.showOnboarding;
     }
@@ -137,6 +162,33 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       level: event.level,
       onTap: event.onAction,
     );
+  }
+
+  void _handleStartupUpdatePrompt() {
+    if (!mounted) return;
+    final release = widget.controller.startupUpdatePromptListenable.value;
+    if (release == null || release.tagName == _shownStartupUpdateTag) return;
+    _shownStartupUpdateTag = release.tagName;
+    BannerHost.maybeOf(context)?.show(
+      '发现新版本 ${release.displayVersion}，点击查看更新详情',
+      level: BannerLevel.info,
+      onTap: () => unawaited(_openUpdateDialog()),
+    );
+  }
+
+  void _handleUpdateDialogSignal() {
+    if (!mounted) return;
+    unawaited(_openUpdateDialog());
+  }
+
+  Future<void> _openUpdateDialog() async {
+    if (!mounted || _isUpdateDialogOpen) return;
+    _isUpdateDialogOpen = true;
+    try {
+      await showAppUpdateDialog(context, widget.controller);
+    } finally {
+      _isUpdateDialogOpen = false;
+    }
   }
 
   Future<void> _showShortcutsModal(BuildContext context) async {
@@ -202,6 +254,12 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     widget.controller.bannerListenable.removeListener(_handleBannerEvent);
     widget.controller.routeListenable.removeListener(
       _handleRouteOrOverlayChange,
+    );
+    widget.controller.startupUpdatePromptListenable.removeListener(
+      _handleStartupUpdatePrompt,
+    );
+    widget.controller.updateDialogSignal.removeListener(
+      _handleUpdateDialogSignal,
     );
     HardwareKeyboard.instance.removeHandler(_handleHardwareKeyEvent);
     _quickTrayCurve.dispose();

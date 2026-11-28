@@ -7,5 +7,6 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AudioDecoderHandler.register(flutterEngine)
+        AppUpdaterHandler.register(flutterEngine, this)
     }
 }

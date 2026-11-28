@@ -13,6 +13,7 @@ import '../state/callbook_controller.dart';
 import 'theme/app_tokens.dart';
 import 'theme_view.dart';
 import 'widgets/app_dialog.dart';
+import 'widgets/app_update_dialog.dart';
 import 'widgets/callbook_glyphs.dart';
 import 'widgets/gateway_config_panel.dart';
 
@@ -42,6 +43,27 @@ class _MoreViewState extends State<MoreView> {
     super.didUpdateWidget(oldWidget);
     if (widget.rootResetNonce != oldWidget.rootResetNonce) {
       _navKey.currentState?.popUntil((route) => route.isFirst);
+    }
+  }
+
+  Future<void> _handleManualUpdateCheck(BuildContext context) async {
+    final c = widget.controller;
+    if (c.hasAvailableUpdate && !c.isCheckingUpdate) {
+      await showAppUpdateDialog(
+        context,
+        c,
+        onLaunchExternalUrl: widget.onLaunchExternalUrl,
+      );
+      return;
+    }
+    final result = await c.checkForUpdates(silent: false);
+    if (!context.mounted) return;
+    if (result != null && result.hasUpdate && c.hasAvailableUpdate) {
+      await showAppUpdateDialog(
+        context,
+        c,
+        onLaunchExternalUrl: widget.onLaunchExternalUrl,
+      );
     }
   }
 
@@ -236,6 +258,8 @@ class _MoreViewState extends State<MoreView> {
           ),
           const SizedBox(height: 12),
           _buildAudioCompensationCard(context, c, scheme),
+          const SizedBox(height: 12),
+          _buildAppUpdateCard(context, c, scheme),
         ],
       ),
     );
@@ -316,6 +340,120 @@ class _MoreViewState extends State<MoreView> {
                           c.setCueOutputCompensationMs(compMs + delta),
                     ),
                 ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAppUpdateCard(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    return ListenableBuilder(
+      listenable: c.updateListenable,
+      builder: (context, _) {
+        final release = c.availableUpdate;
+        final isChecking = c.isCheckingUpdate;
+        final isDownloading = c.isDownloadingUpdate;
+        final hasUpdate = release != null;
+        final statusChipLabel = hasUpdate
+            ? '新版本 ${release.displayVersion}'
+            : 'v${c.appVersion.replaceFirst(RegExp(r'^v'), '')}';
+
+        return Card(
+          inert: true,
+          radius: AppTokens.radiusCard,
+          padding: const EdgeInsets.all(AppTokens.s16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '应用更新',
+                      style: AppTextStyle.headline
+                          .of(context, emphasized: true)
+                          .copyWith(color: scheme.onSurface),
+                    ),
+                  ),
+                  Flexible(
+                    child: TonalChip(
+                      label: statusChipLabel,
+                      color: hasUpdate
+                          ? scheme.primaryContainer
+                          : scheme.surfaceContainerHigh,
+                      foregroundColor: hasUpdate
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  TonalButton(
+                    size: TonalButtonSize.compact,
+                    label: isChecking
+                        ? '检查中…'
+                        : (isDownloading
+                            ? '下载中…'
+                            : (hasUpdate ? '立即查看' : '检查更新')),
+                    onPressed: isChecking
+                        ? null
+                        : () => unawaited(_handleManualUpdateCheck(context)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                hasUpdate
+                    ? '检测到新版本 ${release.displayVersion}${c.isAvailableUpdateSkipped ? '（已跳过启动提醒）' : ''}，点击「立即查看」下载并安装。'
+                    : (c.updateError ??
+                        '当前版本 ${c.appVersion} · 更新源 GitHub Releases（${c.includeBetaUpdates ? '正式版 + Beta 通道' : '正式版通道'}）'),
+                style: AppTextStyle.caption1.of(context).copyWith(
+                  color: c.updateError != null
+                      ? scheme.error
+                      : scheme.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+              if (c.skippedUpdateVersion != null) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '已跳过版本：${c.skippedUpdateVersion}',
+                      style: AppTextStyle.caption2.of(context).copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    TonalChip(
+                      label: '恢复提醒',
+                      color: scheme.surfaceContainerHigh,
+                      foregroundColor: scheme.onSurface,
+                      onPressed: () => unawaited(c.clearSkippedUpdateVersion()),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              _MoreSwitchRow(
+                title: '启动时自动检查更新',
+                subtitle: '后台静默检查 GitHub 新版本，不阻塞启动',
+                value: c.autoCheckUpdates,
+                onChanged: c.setAutoCheckUpdates,
+              ),
+              const SizedBox(height: 10),
+              _MoreSwitchRow(
+                title: '接收 Beta 预发布更新',
+                subtitle: '同时检查 beta-v* 预发布通道（提前体验新特性）',
+                value: c.includeBetaUpdates,
+                onChanged: c.setIncludeBetaUpdates,
               ),
             ],
           ),
@@ -542,6 +680,75 @@ class _MoreViewState extends State<MoreView> {
                   height: 1,
                   color: scheme.outlineVariant.withValues(alpha: 0.4),
                 ),
+                ListenableBuilder(
+                  listenable: widget.controller.updateListenable,
+                  builder: (aboutCtx, _) {
+                    final c = widget.controller;
+                    final release = c.availableUpdate;
+                    final updateSubtitle = c.isCheckingUpdate
+                        ? '正在检查 GitHub Releases…'
+                        : (release != null
+                            ? '发现新版本 ${release.displayVersion}，点击查看详情'
+                            : '当前版本 ${c.appVersion} · ${c.autoCheckUpdates ? '已开启自动检查' : '已关闭自动检查'}');
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Semantics(
+                          button: true,
+                          label: '检查更新',
+                          child: PressSurface(
+                            fill: const Color(0x00000000),
+                            shape: AppShape.sm,
+                            tapTarget: AppTokens.minTapTargetSize,
+                            onPressed: c.isCheckingUpdate
+                                ? null
+                                : () => unawaited(
+                                    _handleManualUpdateCheck(aboutCtx),
+                                  ),
+                            child: ListRow(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              title: const Text('检查更新'),
+                              subtitle: Text(
+                                updateSubtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyle.caption1
+                                    .of(aboutCtx)
+                                    .copyWith(
+                                      color: release != null
+                                          ? scheme.primary
+                                          : scheme.onSurfaceVariant,
+                                    ),
+                              ),
+                              trailing: GlyphIcon(
+                                Glyphs.chevronForward,
+                                size: 16,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          height: 1,
+                          color: scheme.outlineVariant.withValues(alpha: 0.35),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: _MoreSwitchRow(
+                            title: '启动时自动检查更新',
+                            subtitle: '发现新版本时在顶部静默提示',
+                            value: c.autoCheckUpdates,
+                            onChanged: c.setAutoCheckUpdates,
+                          ),
+                        ),
+                        Container(
+                          height: 1,
+                          color: scheme.outlineVariant.withValues(alpha: 0.4),
+                        ),
+                      ],
+                    );
+                  },
+                ),
 
                 const Expanded(child: SizedBox(height: 36)),
 
@@ -689,6 +896,51 @@ class _BackChevronButton extends StatelessWidget {
         ),
         onPressed: onTap,
       ),
+    );
+  }
+}
+
+class _MoreSwitchRow extends StatelessWidget {
+  const _MoreSwitchRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: AppTextStyle.subheadline
+                    .of(context, emphasized: true)
+                    .copyWith(color: scheme.onSurface),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: AppTextStyle.caption1.of(context).copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Switch(value: value, onChanged: onChanged, semanticLabel: title),
+      ],
     );
   }
 }
