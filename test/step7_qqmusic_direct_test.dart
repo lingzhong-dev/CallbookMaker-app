@@ -121,6 +121,22 @@ bool _isVkeyRequest(http.Request req) {
   return body.containsKey('req_0');
 }
 
+bool _isSongInfoRequest(http.Request req) {
+  if (!req.url.path.contains('musicu.fcg') || req.body.isEmpty) return false;
+  final body = jsonDecode(req.body) as Map<String, dynamic>;
+  return body.containsKey('songinfo');
+}
+
+Map<String, Object?> _qqSongInfoPayload({int? bpm}) => {
+  'code': 0,
+  'songinfo': {
+    'code': 0,
+    'data': {
+      'track_info': {if (bpm != null) 'bpm': bpm},
+    },
+  },
+};
+
 String _extractLyricMid(http.Request req) {
   if (req.url.path.contains('musicu.fcg')) {
     final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -198,6 +214,9 @@ void main() {
           }
           if (_isVkeyRequest(req)) {
             return _jsonResp(_qqVkeyPayload(purl: ''));
+          }
+          if (_isSongInfoRequest(req)) {
+            return _jsonResp(_qqSongInfoPayload(bpm: 132));
           }
           final mid = _extractLyricMid(req);
           if (mid == 'bad_b64') {
@@ -436,6 +455,9 @@ void main() {
           if (_isVkeyRequest(req)) {
             return _jsonResp(_qqVkeyPayload(purl: ''));
           }
+          if (_isSongInfoRequest(req)) {
+            return _jsonResp(_qqSongInfoPayload());
+          }
           return _jsonResp(
             _qqLyricPayload({
               'retcode': 0,
@@ -526,6 +548,9 @@ void main() {
 
           if (_isVkeyRequest(req)) {
             return _jsonResp(_qqVkeyPayload(purl: ''));
+          }
+          if (_isSongInfoRequest(req)) {
+            return _jsonResp(_qqSongInfoPayload());
           }
           final mid = _extractLyricMid(req);
           if (mid == '001SlowMid') {
@@ -644,6 +669,9 @@ void main() {
             }
             if (_isVkeyRequest(req)) {
               return _jsonResp(_qqVkeyPayload(purl: ''));
+            }
+            if (_isSongInfoRequest(req)) {
+              return _jsonResp(_qqSongInfoPayload(bpm: 165));
             }
             return _jsonResp(
               _qqLyricPayload({
@@ -783,6 +811,9 @@ void main() {
               _qqVkeyPayload(purl: 'C400004FullStream.m4a?vkey=ok123'),
             );
           }
+          if (_isSongInfoRequest(req)) {
+            return _jsonResp(_qqSongInfoPayload(bpm: 96));
+          }
           return _jsonResp(
             _qqLyricPayload({
               'retcode': 0,
@@ -841,9 +872,96 @@ void main() {
           controller.project.meta.audioUrl,
           'https://aqqmusic.tc.qq.com/C400004FullStream.m4a?vkey=ok123',
         );
+        expect(controller.project.meta.bpm, 96);
         expect(controller.lastTrackLoadErrorKind, isNull);
       } finally {
         controller.dispose();
+      }
+    });
+
+    testWidgets('AudioSourcePanel displays 20 scrollable search results and supports loadMoreSearchResults pagination', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'live_call_studio_onboarding_v1': true,
+      });
+      final requestedPages = <String>[];
+      final qqClient = QqMusicDirectClient(
+        retryDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          if (req.url.path.contains('client_search_cp')) {
+            final page = req.url.queryParameters['p'] ?? '1';
+            requestedPages.add(page);
+            final count = page == '1' ? 20 : 5;
+            final baseIdx = page == '1' ? 1 : 21;
+            return _jsonResp(
+              _qqSearchPayload([
+                for (var i = 0; i < count; i++)
+                  {
+                    'songmid': '00Mid${baseIdx + i}',
+                    'songid': 1000 + baseIdx + i,
+                    'songname': 'Track #${baseIdx + i}',
+                    'interval': 180,
+                    'singer': [
+                      {'name': 'Artist ${baseIdx + i}'},
+                    ],
+                  },
+              ]),
+            );
+          }
+          return _jsonResp(_qqVkeyPayload(purl: ''));
+        }),
+      );
+      final controller = _makeController(qqClient: qqClient);
+      await controller.init();
+      try {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          prism.PrismApp(
+            title: 'Pagination Test',
+            theme: controller.buildPrismTheme(Brightness.light),
+            darkTheme: controller.buildPrismTheme(Brightness.dark),
+            themeMode: controller.themeMode,
+            localizationsDelegates: const [
+              _TestUiLocalizationsDelegate(),
+              DefaultWidgetsLocalizations.delegate,
+            ],
+            supportedLocales: const [Locale('zh', 'CN'), Locale('zh')],
+            home: SingleChildScrollView(
+              child: AudioSourcePanel(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await controller.searchTracks('Attack', source: 'qqmusic');
+        await tester.pumpAndSettle();
+
+        expect(requestedPages, ['1']);
+        expect(controller.searchResults.length, 20);
+        expect(controller.hasMoreSearchResults, isTrue);
+        expect(find.textContaining('共 20 首结果'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('audio-source-load-more-button')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('audio-source-load-more-button')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(requestedPages, ['1', '2']);
+        expect(controller.searchResults.length, 25);
+        expect(controller.hasMoreSearchResults, isFalse);
+        expect(find.textContaining('共 25 首结果'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        controller.dispose();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
       }
     });
 

@@ -45,6 +45,19 @@ class DownbeatCandidate {
   final String label;
 }
 
+/// Automatic BPM candidate estimated from the audio onset envelope.
+class EstimatedBpmCandidate {
+  const EstimatedBpmCandidate({
+    required this.bpm,
+    required this.confidence,
+    required this.label,
+  });
+
+  final int bpm;
+  final double confidence;
+  final String label;
+}
+
 /// Analysis output binding source identity, BPM snapshot, candidates, and telemetry.
 class DownbeatAnalysisResult {
   const DownbeatAnalysisResult({
@@ -56,8 +69,9 @@ class DownbeatAnalysisResult {
     required this.statusMessage,
     this.audibleStartMs,
     this.candidates = const [],
+    this.estimatedBpmCandidates = const [],
     this.telemetry = const DownbeatTelemetry(),
-    this.supportsAutoBpmExtension = false,
+    this.supportsAutoBpmExtension = true,
   });
 
   final int requestId;
@@ -68,6 +82,7 @@ class DownbeatAnalysisResult {
   final String statusMessage;
   final int? audibleStartMs;
   final List<DownbeatCandidate> candidates;
+  final List<EstimatedBpmCandidate> estimatedBpmCandidates;
   final DownbeatTelemetry telemetry;
   final bool supportsAutoBpmExtension;
 }
@@ -315,6 +330,15 @@ DownbeatAnalysisResult analyzeKnownBpmPcmSync({
     );
   }
 
+  // Estimate automatic BPM candidates from the active onset envelope.
+  final estimatedBpmCandidates = _estimateBpmCandidatesFromFlux(
+    flux: flux,
+    startFrame: audibleStartFrame,
+    frameCount: frameCount,
+    frameRateHz: workingRate / hopSize,
+    noiseFloor: medianFlux + 0.015,
+  );
+
   // Known-BPM phase histogram over [0, beatMs).
   final beatMs = 60000.0 / safeBpm;
   final numBins = (beatMs / 10.0).round().clamp(16, 120);
@@ -442,6 +466,7 @@ DownbeatAnalysisResult analyzeKnownBpmPcmSync({
       knownBpm: safeBpm,
       reliable: false,
       audibleStartMs: audibleStartMs,
+      estimatedBpmCandidates: estimatedBpmCandidates,
       statusMessage: '无法可靠判断：周期节拍与当前 BPM ($safeBpm) 吻合度或置信度不足',
       telemetry: buildTelemetry(),
     );
@@ -507,6 +532,7 @@ DownbeatAnalysisResult analyzeKnownBpmPcmSync({
       knownBpm: safeBpm,
       reliable: false,
       audibleStartMs: audibleStartMs,
+      estimatedBpmCandidates: estimatedBpmCandidates,
       statusMessage: '无法可靠判断：节拍置信度过低（${(topConf * 100).round()}%）',
       telemetry: buildTelemetry(),
     );
@@ -521,8 +547,101 @@ DownbeatAnalysisResult analyzeKnownBpmPcmSync({
     statusMessage: '已生成 ${candidates.length} 个首拍候选（$safeBpm BPM）',
     audibleStartMs: audibleStartMs,
     candidates: List<DownbeatCandidate>.unmodifiable(candidates),
+    estimatedBpmCandidates: estimatedBpmCandidates,
     telemetry: buildTelemetry(),
   );
+}
+
+List<EstimatedBpmCandidate> _estimateBpmCandidatesFromFlux({
+  required Float64List flux,
+  required int startFrame,
+  required int frameCount,
+  required double frameRateHz,
+  required double noiseFloor,
+}) {
+  final n = frameCount - startFrame;
+  if (n < 60 || frameRateHz <= 0) return const [];
+
+  final env = Float64List(n);
+  var energy = 0.0;
+  for (var i = 0; i < n; i++) {
+    final v = math.max(0.0, flux[startFrame + i] - noiseFloor);
+    env[i] = v;
+    energy += v * v;
+  }
+  if (energy <= 1e-6) return const [];
+
+  const minBpm = 60;
+  const maxBpm = 220;
+  final scores = Float64List(maxBpm - minBpm + 1);
+  final maxLag = (frameRateHz * 60.0 / minBpm).ceil() + 2;
+  if (n <= maxLag) return const [];
+
+  // Normalized lag autocorrelation across onset envelope.
+  final acf = Float64List(maxLag + 1);
+  for (var lag = 1; lag <= maxLag; lag++) {
+    var sum = 0.0;
+    final len = n - lag;
+    for (var i = 0; i < len; i++) {
+      sum += env[i] * env[i + lag];
+    }
+    acf[lag] = sum / math.max(1, len);
+  }
+
+  double sampleAcf(double lagF) {
+    final lo = lagF.floor();
+    if (lo < 1 || lo + 1 > maxLag) return 0.0;
+    final frac = lagF - lo;
+    return acf[lo] * (1.0 - frac) + acf[lo + 1] * frac;
+  }
+
+  var maxScore = 0.0;
+  final allScores = <double>[];
+  for (var bpm = minBpm; bpm <= maxBpm; bpm++) {
+    final lag = frameRateHz * 60.0 / bpm;
+    // Comb score combining fundamental beat lag + 2x beat harmonic + gentle 0.5x sub-harmonic.
+    final s1 = sampleAcf(lag);
+    final s2 = lag * 2.0 <= maxLag ? sampleAcf(lag * 2.0) : s1 * 0.5;
+    final sHalf = lag * 0.5 >= 2.0 ? sampleAcf(lag * 0.5) : 0.0;
+    // Slight perceptual tempo prior around 90-180 BPM common in pop/idol/anime music.
+    final prior = bpm >= 85 && bpm <= 185 ? 1.0 : 0.90;
+    final combined = (0.58 * s1 + 0.30 * s2 + 0.12 * sHalf) * prior;
+    scores[bpm - minBpm] = combined;
+    allScores.add(combined);
+    if (combined > maxScore) maxScore = combined;
+  }
+  if (maxScore <= 1e-7) return const [];
+
+  allScores.sort();
+  final medianScore = allScores[allScores.length ~/ 2];
+  final contrast = maxScore / math.max(1e-7, medianScore);
+  if (contrast < 2.2) return const [];
+
+  // Extract top 3 distinct local maxima separated by at least 4 BPM.
+  final peaks = <({int bpm, double score})>[];
+  for (var idx = 1; idx < scores.length - 1; idx++) {
+    final s = scores[idx];
+    if (s >= scores[idx - 1] && s >= scores[idx + 1] && s >= maxScore * 0.55) {
+      peaks.add((bpm: minBpm + idx, score: s));
+    }
+  }
+  peaks.sort((a, b) => b.score.compareTo(a.score));
+
+  final selected = <EstimatedBpmCandidate>[];
+  for (final peak in peaks) {
+    if (selected.any((c) => (c.bpm - peak.bpm).abs() < 4)) continue;
+    final rel = (peak.score / maxScore).clamp(0.0, 1.0);
+    final conf = (rel * math.min(1.0, (contrast - 1.5) / 5.0)).clamp(0.35, 0.96);
+    selected.add(
+      EstimatedBpmCandidate(
+        bpm: peak.bpm,
+        confidence: double.parse(conf.toStringAsFixed(2)),
+        label: selected.isEmpty ? '音频推荐 BPM' : '备选 BPM ${selected.length + 1}',
+      ),
+    );
+    if (selected.length >= 3) break;
+  }
+  return List<EstimatedBpmCandidate>.unmodifiable(selected);
 }
 
 Float32List _resampleLinear(Float32List input, int srcRate, int dstRate) {

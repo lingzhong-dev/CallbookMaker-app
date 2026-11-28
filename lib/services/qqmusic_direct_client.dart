@@ -275,10 +275,12 @@ class QqMusicDirectClient {
   /// Searches QQ Music catalog explicitly without triggering preview audio.
   Future<List<TrackSummary>> searchTracks(
     String query, {
-    int limit = 12,
+    int limit = 20,
+    int page = 1,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const [];
+    final safePage = page < 1 ? 1 : page;
 
     return _executeWithRetry<List<TrackSummary>>(() async {
       final searchUri = Uri.parse(_searchUrl);
@@ -292,7 +294,7 @@ class QqMusicDirectClient {
             'method': 'DoSearchForQQMusicDesktop',
             'param': <String, Object?>{
               'query': cleanQuery,
-              'page_num': 1,
+              'page_num': safePage,
               'num_per_page': limit,
               'search_type': 0,
             },
@@ -313,7 +315,7 @@ class QqMusicDirectClient {
           queryParameters: <String, String>{
             ...searchUri.queryParameters,
             'w': cleanQuery,
-            'p': '1',
+            'p': '$safePage',
             'n': '$limit',
             'format': 'json',
             'cr': '1',
@@ -782,6 +784,57 @@ class QqMusicDirectClient {
     }
   }
 
+  /// Fetches official track BPM from QQ Music `get_song_detail_yqq` metadata.
+  /// Returns `null` cleanly if unavailable or outside valid musical range.
+  Future<int?> fetchSongBpm({
+    required String songmid,
+    int? songid,
+  }) async {
+    final cleanMid = songmid.trim();
+    if ((cleanMid.isEmpty && songid == null) || _vkeyUrl.isEmpty) {
+      return null;
+    }
+    try {
+      final body = jsonEncode(<String, Object?>{
+        'comm': const <String, Object?>{'ct': 24, 'cv': 0},
+        'songinfo': <String, Object?>{
+          'method': 'get_song_detail_yqq',
+          'module': 'music.pf_song_detail_svr',
+          'param': <String, Object?>{
+            if (cleanMid.isNotEmpty) 'song_mid': cleanMid,
+            if (songid != null) 'song_id': songid,
+          },
+        },
+      });
+      final resp = await _http
+          .post(
+            Uri.parse(_vkeyUrl),
+            headers: <String, String>{
+              ..._defaultHeaders,
+              'Content-Type': 'application/json; charset=utf-8',
+            },
+            body: body,
+          )
+          .timeout(const Duration(seconds: 5));
+      if (resp.statusCode != 200) return null;
+      final decoded = _decodeJsonOrJsonp(resp.bodyBytes);
+      if (decoded is! Map<dynamic, dynamic>) return null;
+      final songInfo = decoded['songinfo'];
+      if (songInfo is! Map) return null;
+      final data = songInfo['data'];
+      if (data is! Map) return null;
+      final trackInfo = data['track_info'];
+      if (trackInfo is! Map) return null;
+      final bpm = _parseInt(trackInfo['bpm']);
+      if (bpm != null && bpm >= 40 && bpm <= 300) {
+        return bpm;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Validates QQ Music direct reachability and Cookie credentials (`uin` + `qm_keyst`).
   Future<QqMusicAccountProbe> probeAccount({String cookie = ''}) async {
     final normCookie = normalizeQqMusicCookie(cookie);
@@ -928,21 +981,41 @@ class QqMusicDirectClient {
 
       var rawAudioUrl = _nonEmptyTrimmed(payload['audioUrl']) ?? '';
       final rawPlayability = payload['audioPlayability']?.toString();
+      final payloadBpm = _parseInt(payload['bpm']);
+      int? resolvedBpm =
+          (payloadBpm != null && payloadBpm >= 40 && payloadBpm <= 300)
+          ? payloadBpm
+          : fallbackSummary?.bpm;
       AudioPlayability playability;
       if (rawPlayability != null) {
         playability = AudioPlayability.fromJson(rawPlayability);
       } else if (rawAudioUrl.isNotEmpty) {
         playability = AudioPlayability.full;
       } else if (resolvedMid.isNotEmpty) {
-        final audioRes = await fetchSongAudioUrl(
+        final audioFuture = fetchSongAudioUrl(
           songmid: resolvedMid,
           mediaMid: resolvedMediaMid,
           cookie: cookie,
         );
+        final bpmFuture = resolvedBpm == null
+            ? fetchSongBpm(songmid: resolvedMid, songid: resolvedSongId)
+            : Future<int?>.value(resolvedBpm);
+        final audioRes = await audioFuture;
+        resolvedBpm ??= await bpmFuture;
         rawAudioUrl = audioRes.audioUrl;
         playability = audioRes.playability;
       } else {
         playability = AudioPlayability.unplayable;
+      }
+
+      if (resolvedBpm == null &&
+          resolvedMid.isNotEmpty &&
+          rawPlayability == null &&
+          rawAudioUrl.isNotEmpty) {
+        resolvedBpm = await fetchSongBpm(
+          songmid: resolvedMid,
+          songid: resolvedSongId,
+        );
       }
 
       final lines = parseLrcOffline(rawLrc, translationLrc: translatedLrc);
@@ -953,7 +1026,7 @@ class QqMusicDirectClient {
         artist: fallbackSummary?.artist ?? 'Unknown Artist',
         album: fallbackSummary?.album ?? '',
         durationMs: fallbackSummary?.durationMs ?? 0,
-        bpm: fallbackSummary?.bpm,
+        bpm: resolvedBpm,
         hasSyncedLyrics: true,
         hasAudioUrl:
             rawAudioUrl.isNotEmpty && playability == AudioPlayability.full,

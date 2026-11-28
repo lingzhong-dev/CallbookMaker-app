@@ -273,6 +273,12 @@ void main() {
           maxRetries: 0,
           httpClient: MockClient((req) async {
             final body = jsonDecode(req.body) as Map<String, dynamic>;
+            if (body.containsKey('songinfo')) {
+              return _jsonResp({
+                'code': 0,
+                'songinfo': {'code': 0, 'data': {'track_info': {}}},
+              });
+            }
             if (body.containsKey('req_0')) {
               return _jsonResp({
                 'code': 0,

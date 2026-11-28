@@ -268,7 +268,8 @@ class NeteaseDirectClient {
   Future<List<TrackSummary>> searchTracks(
     String query, {
     String cookie = '',
-    int limit = 12,
+    int limit = 20,
+    int offset = 0,
   }) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
@@ -279,7 +280,7 @@ class NeteaseDirectClient {
         's': q,
         'type': 1,
         'limit': limit,
-        'offset': 0,
+        'offset': offset < 0 ? 0 : offset,
         'total': true,
       },
       cookie: cookie,

@@ -359,64 +359,101 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             ),
         ] else if (c.searchResults.isNotEmpty) ...[
           const SizedBox(height: 10),
-          for (final track in c.searchResults.take(widget.modalMode ? 6 : 5))
-            Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 8,
-              ),
-              decoration: ShapeDecoration(
-                color: scheme.surfaceContainerLow,
-                shape: AppShape.lg,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.subheadline
-                              .of(context, emphasized: true)
-                              .copyWith(color: scheme.onSurface),
-                        ),
-                        Text(
-                          '${track.artist} · ${track.platform}${track.bpm != null ? " · ${track.bpm} BPM" : ""}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.caption1.of(context).copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TonalChip(
-                    label: '导入',
-                    color: scheme.primaryContainer,
-                    foregroundColor: scheme.onPrimaryContainer,
-                    onPressed: () async {
-                      final ok = await confirmArchiveSaveIfNeeded(
-                        context,
-                        c,
-                        actionLabel: '拉取新曲目歌词',
-                        targetLabel: track.title,
-                      );
-                      if (!ok || !mounted) return;
-                      await c.loadRemoteTrack(track);
-                      if (mounted) {
-                        widget.onImported?.call();
-                      }
-                    },
-                  ),
-                ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              '共 ${c.searchResults.length} 首结果${c.searchResults.length > 5 ? "（可上下滚动浏览）" : ""}',
+              style: AppTextStyle.caption2.of(context).copyWith(
+                color: scheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: widget.modalMode ? 360 : 320,
+            ),
+            child: ListView.builder(
+              key: const ValueKey('audio-source-search-results-list'),
+              shrinkWrap: true,
+              primary: false,
+              itemCount: c.searchResults.length,
+              itemBuilder: (context, index) {
+                final track = c.searchResults[index];
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: ShapeDecoration(
+                    color: scheme.surfaceContainerLow,
+                    shape: AppShape.lg,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.subheadline
+                                  .of(context, emphasized: true)
+                                  .copyWith(color: scheme.onSurface),
+                            ),
+                            Text(
+                              '${track.artist} · ${track.platform}${track.bpm != null ? " · ${track.bpm} BPM" : ""}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyle.caption1.of(context).copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TonalChip(
+                        label: '导入',
+                        color: scheme.primaryContainer,
+                        foregroundColor: scheme.onPrimaryContainer,
+                        onPressed: () async {
+                          final ok = await confirmArchiveSaveIfNeeded(
+                            context,
+                            c,
+                            actionLabel: '拉取新曲目歌词',
+                            targetLabel: track.title,
+                          );
+                          if (!ok || !mounted) return;
+                          await c.loadRemoteTrack(track);
+                          if (mounted) {
+                            widget.onImported?.call();
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          if (c.hasMoreSearchResults || c.isLoadingMoreSearch) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.center,
+              child: TonalButton(
+                key: const ValueKey('audio-source-load-more-button'),
+                size: TonalButtonSize.compact,
+                label: c.isLoadingMoreSearch ? '正在加载更多...' : '加载更多',
+                onPressed: c.isLoadingMoreSearch
+                    ? null
+                    : () => c.loadMoreSearchResults(),
+              ),
+            ),
+          ],
         ] else if (c.lastSearchFeedback.isNotEmpty) ...[
           const SizedBox(height: 10),
           Container(

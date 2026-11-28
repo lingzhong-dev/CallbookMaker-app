@@ -2193,6 +2193,77 @@ class _DownbeatAnalyzerBodyState extends State<_DownbeatAnalyzerBody> {
                   ],
                 ),
               ),
+              if (res.estimatedBpmCandidates.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: ShapeDecoration(
+                    color: scheme.surfaceContainerLow,
+                    shape: AppShape.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '音频波形 BPM 候选（点击应用并重算首拍）',
+                        style: AppTextStyle.caption1
+                            .of(context, emphasized: true)
+                            .copyWith(color: scheme.onSurface),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final bpmCand in res.estimatedBpmCandidates)
+                            TonalChip(
+                              label:
+                                  '${bpmCand.bpm} BPM (${(bpmCand.confidence * 100).round()}%)',
+                              color: bpmCand.bpm == c.project.meta.bpm
+                                  ? scheme.primaryContainer
+                                  : scheme.surfaceContainerHigh,
+                              foregroundColor: bpmCand.bpm == c.project.meta.bpm
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onSurface,
+                              onPressed: () {
+                                setState(() => _selectedCandidateOffsetMs = null);
+                                c.applyEstimatedBpmAndReanalyze(bpmCand.bpm);
+                              },
+                            ),
+                          if ((res.estimatedBpmCandidates.first.bpm / 2).round() >=
+                              40)
+                            TonalChip(
+                              label:
+                                  '×0.5 (${(res.estimatedBpmCandidates.first.bpm / 2).round()})',
+                              color: scheme.surfaceContainerHigh,
+                              foregroundColor: scheme.onSurfaceVariant,
+                              onPressed: () {
+                                setState(() => _selectedCandidateOffsetMs = null);
+                                c.applyEstimatedBpmAndReanalyze(
+                                  (res.estimatedBpmCandidates.first.bpm / 2)
+                                      .round(),
+                                );
+                              },
+                            ),
+                          if (res.estimatedBpmCandidates.first.bpm * 2 <= 260)
+                            TonalChip(
+                              label:
+                                  '×2 (${res.estimatedBpmCandidates.first.bpm * 2})',
+                              color: scheme.surfaceContainerHigh,
+                              foregroundColor: scheme.onSurfaceVariant,
+                              onPressed: () {
+                                setState(() => _selectedCandidateOffsetMs = null);
+                                c.applyEstimatedBpmAndReanalyze(
+                                  res.estimatedBpmCandidates.first.bpm * 2,
+                                );
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (res.reliable && res.candidates.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 for (final cand in res.candidates) ...[

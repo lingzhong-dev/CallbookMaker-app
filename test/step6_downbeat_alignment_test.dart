@@ -303,6 +303,11 @@ void main() {
       expect(result.candidates, isNotEmpty);
       expect((result.candidates.first.offsetMs - 360).abs(), lessThanOrEqualTo(35));
       expect(result.candidates.first.confidence, greaterThanOrEqualTo(0.45));
+      expect(result.estimatedBpmCandidates, isNotEmpty);
+      expect(
+        result.estimatedBpmCandidates.any((c) => (c.bpm - 120).abs() <= 2),
+        isTrue,
+      );
       expect(result.telemetry.analyzedDurationMs, 9000);
       expect(result.telemetry.fetchMs, 12);
       expect(result.telemetry.estimatedPeakBytes, greaterThan(0));

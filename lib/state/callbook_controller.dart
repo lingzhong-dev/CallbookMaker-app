@@ -276,6 +276,11 @@ class CallbookController extends ChangeNotifier {
   QqMusicErrorKind? _lastSearchErrorKind;
   QqMusicErrorKind? _lastTrackLoadErrorKind;
   String _lastSearchFeedback = '';
+  String _lastSearchQuery = '';
+  String _lastResolvedSearchSource = '';
+  int _searchPage = 1;
+  bool _hasMoreSearchResults = false;
+  bool _isLoadingMoreSearch = false;
   bool _isPracticeMode = false;
   bool _followPlayback = true;
   bool _followPausedByScrollTop = false;
@@ -439,6 +444,8 @@ class CallbookController extends ChangeNotifier {
   int get currentBar => _currentBar;
   int get currentBeatInBar => _currentBeatInBar;
   bool get isSearching => _isSearching;
+  bool get isLoadingMoreSearch => _isLoadingMoreSearch;
+  bool get hasMoreSearchResults => _hasMoreSearchResults;
   QqMusicErrorKind? get lastSearchErrorKind => _lastSearchErrorKind;
   QqMusicErrorKind? get lastTrackLoadErrorKind => _lastTrackLoadErrorKind;
   String get lastSearchFeedback => _lastSearchFeedback;
@@ -1822,6 +1829,12 @@ class CallbookController extends ChangeNotifier {
     if (!_disposed && !_isPlaying) {
       await togglePlay();
     }
+  }
+
+  Future<void> applyEstimatedBpmAndReanalyze(int bpm) async {
+    final safeBpm = bpm.clamp(40, 260);
+    setBpm(safeBpm);
+    await analyzeDownbeatForCurrentTrack();
   }
 
   void applyDownbeatCandidateOffset(
@@ -3383,6 +3396,8 @@ class CallbookController extends ChangeNotifier {
     return null;
   }
 
+  static const int _searchPageSize = 20;
+
   // Direct search, LRC import & local audio
   Future<void> searchTracks(String query, {String source = 'auto'}) async {
     final cleanQuery = query.trim();
@@ -3390,15 +3405,26 @@ class CallbookController extends ChangeNotifier {
     final searchSeq = ++_searchSeq;
     _lastSearchErrorKind = null;
     _lastSearchFeedback = '';
+    _lastSearchQuery = cleanQuery;
+    _lastResolvedSearchSource = '';
+    _searchPage = 1;
+    _hasMoreSearchResults = false;
+    _isLoadingMoreSearch = false;
     _isSearching = true;
     _gatewayNotifier.notifyListeners();
     notifyListeners();
     try {
       if (source == 'qqmusic') {
         try {
-          final results = await _qqmusicDirect.searchTracks(cleanQuery);
+          final results = await _qqmusicDirect.searchTracks(
+            cleanQuery,
+            limit: _searchPageSize,
+            page: 1,
+          );
           if (_disposed || searchSeq != _searchSeq) return;
           _searchResults = results;
+          _lastResolvedSearchSource = 'qqmusic';
+          _hasMoreSearchResults = results.length >= _searchPageSize;
           if (results.isEmpty) {
             _lastSearchErrorKind = QqMusicErrorKind.noResults;
             _lastSearchFeedback = 'QQ 音乐未检索到匹配曲目';
@@ -3422,9 +3448,13 @@ class CallbookController extends ChangeNotifier {
         final directResults = await _neteaseDirect.searchTracks(
           cleanQuery,
           cookie: _savedNeteaseCookie,
+          limit: _searchPageSize,
+          offset: 0,
         );
         if (_disposed || searchSeq != _searchSeq) return;
         _searchResults = directResults;
+        _lastResolvedSearchSource = 'custom_proxy';
+        _hasMoreSearchResults = directResults.length >= _searchPageSize;
         _lastSearchFeedback = directResults.isEmpty ? '网易云直连未检索到匹配曲目' : '';
         setStatus(
           directResults.isEmpty
@@ -3439,10 +3469,14 @@ class CallbookController extends ChangeNotifier {
         final neteaseResults = await _neteaseDirect.searchTracks(
           cleanQuery,
           cookie: _savedNeteaseCookie,
+          limit: _searchPageSize,
+          offset: 0,
         );
         if (_disposed || searchSeq != _searchSeq) return;
         if (neteaseResults.isNotEmpty) {
           _searchResults = neteaseResults;
+          _lastResolvedSearchSource = 'custom_proxy';
+          _hasMoreSearchResults = neteaseResults.length >= _searchPageSize;
           _lastSearchFeedback = '';
           setStatus('搜索完成 (网易云纯 Dart 直连) · ${neteaseResults.length} 首');
           return;
@@ -3453,10 +3487,16 @@ class CallbookController extends ChangeNotifier {
       }
 
       try {
-        final qqResults = await _qqmusicDirect.searchTracks(cleanQuery);
+        final qqResults = await _qqmusicDirect.searchTracks(
+          cleanQuery,
+          limit: _searchPageSize,
+          page: 1,
+        );
         if (_disposed || searchSeq != _searchSeq) return;
         if (qqResults.isNotEmpty) {
           _searchResults = qqResults;
+          _lastResolvedSearchSource = 'qqmusic';
+          _hasMoreSearchResults = qqResults.length >= _searchPageSize;
           _lastSearchFeedback = '';
           setStatus('搜索完成 (QQ 音乐直连) · ${qqResults.length} 首');
           return;
@@ -3467,6 +3507,7 @@ class CallbookController extends ChangeNotifier {
       }
 
       _searchResults = const [];
+      _hasMoreSearchResults = false;
       _lastSearchFeedback = '未检索到匹配曲目，可尝试切换音源或使用「默认曲库」/「本地音轨 + LRC」';
       setStatus(_lastSearchFeedback);
     } catch (err) {
@@ -3477,6 +3518,66 @@ class CallbookController extends ChangeNotifier {
     } finally {
       if (!_disposed && searchSeq == _searchSeq) {
         _isSearching = false;
+        _gatewayNotifier.notifyListeners();
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Loads the next page of results for the active search query and provider.
+  Future<void> loadMoreSearchResults() async {
+    if (_isSearching ||
+        _isLoadingMoreSearch ||
+        !_hasMoreSearchResults ||
+        _lastSearchQuery.isEmpty ||
+        _lastResolvedSearchSource.isEmpty) {
+      return;
+    }
+    final searchSeq = _searchSeq;
+    final nextPage = _searchPage + 1;
+    _isLoadingMoreSearch = true;
+    _gatewayNotifier.notifyListeners();
+    notifyListeners();
+    try {
+      final List<TrackSummary> nextBatch;
+      if (_lastResolvedSearchSource == 'qqmusic') {
+        nextBatch = await _qqmusicDirect.searchTracks(
+          _lastSearchQuery,
+          limit: _searchPageSize,
+          page: nextPage,
+        );
+      } else {
+        nextBatch = await _neteaseDirect.searchTracks(
+          _lastSearchQuery,
+          cookie: _savedNeteaseCookie,
+          limit: _searchPageSize,
+          offset: (nextPage - 1) * _searchPageSize,
+        );
+      }
+      if (_disposed || searchSeq != _searchSeq) return;
+
+      final existingKeys = {
+        for (final t in _searchResults) '${t.platform}:${t.id}',
+      };
+      final uniqueNew = <TrackSummary>[
+        for (final t in nextBatch)
+          if (existingKeys.add('${t.platform}:${t.id}')) t,
+      ];
+      _searchPage = nextPage;
+      _searchResults = [..._searchResults, ...uniqueNew];
+      _hasMoreSearchResults =
+          nextBatch.length >= _searchPageSize && uniqueNew.isNotEmpty;
+      setStatus(
+        uniqueNew.isEmpty
+            ? '已加载全部搜索结果（共 ${_searchResults.length} 首）'
+            : '已加载更多 · 当前共 ${_searchResults.length} 首',
+      );
+    } catch (err) {
+      if (_disposed || searchSeq != _searchSeq) return;
+      setStatus('加载更多失败：$err');
+    } finally {
+      if (!_disposed && searchSeq == _searchSeq) {
+        _isLoadingMoreSearch = false;
         _gatewayNotifier.notifyListeners();
         notifyListeners();
       }
