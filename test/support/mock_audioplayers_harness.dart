@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:live_call_studio/services/audio_metronome_service.dart';
 import 'package:live_call_studio/services/lrclib_direct_client.dart';
 import 'package:live_call_studio/services/netease_direct_client.dart';
+import 'package:live_call_studio/services/qqmusic_direct_client.dart';
 import 'package:live_call_studio/state/callbook_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -481,6 +482,7 @@ Future<CallbookController> createTestCallbookController({
   },
   http.Client? neteaseHttpClient,
   http.Client? lrclibHttpClient,
+  http.Client? qqMusicHttpClient,
 }) async {
   SharedPreferences.setMockInitialValues(initialPrefs);
   final neteaseDirect = NeteaseDirectClient(
@@ -493,9 +495,17 @@ Future<CallbookController> createTestCallbookController({
         lrclibHttpClient ??
         MockClient((_) async => http.Response('offline', 503)),
   );
+  final qqMusicDirect = QqMusicDirectClient(
+    retryDelay: Duration.zero,
+    maxRetries: 0,
+    httpClient:
+        qqMusicHttpClient ??
+        MockClient((_) async => http.Response('offline', 503)),
+  );
   final controller = CallbookController(
     neteaseDirectClient: neteaseDirect,
     lrclibDirectClient: lrclibDirect,
+    qqMusicDirectClient: qqMusicDirect,
     enableAudioOutput: enableAudioOutput,
     audioClock: audioClock,
   );

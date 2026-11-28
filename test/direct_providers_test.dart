@@ -11,6 +11,7 @@ import 'package:live_call_studio/main.dart';
 import 'package:live_call_studio/models/callbook_models.dart';
 import 'package:live_call_studio/services/lrclib_direct_client.dart';
 import 'package:live_call_studio/services/netease_direct_client.dart';
+import 'package:live_call_studio/services/qqmusic_direct_client.dart';
 import 'package:live_call_studio/state/callbook_controller.dart';
 import 'package:live_call_studio/utils/lrc_ruby_parser.dart';
 import 'package:live_call_studio/utils/netease_cookie_utils.dart';
@@ -420,8 +421,10 @@ void main() {
         neteaseDirectClient: NeteaseDirectClient(
           httpClient: MockClient((_) async => http.Response('error', 502)),
         ),
-        lrclibDirectClient: LrclibDirectClient(
-          httpClient: MockClient((_) async => _jsonResp([])),
+        qqMusicDirectClient: QqMusicDirectClient(
+          retryDelay: Duration.zero,
+          maxRetries: 0,
+          httpClient: MockClient((_) async => http.Response('error', 502)),
         ),
         enableAudioOutput: false,
       );

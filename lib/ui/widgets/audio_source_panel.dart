@@ -116,7 +116,6 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
   static const List<(String, String)> _providers = [
     ('auto', '自动聚合'),
     ('custom_proxy', '网易云直连'),
-    ('lrclib', 'LRCLIB'),
     ('qqmusic', 'QQ 音乐'),
   ];
 
@@ -298,7 +297,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
         ] else if (_searchSource == 'qqmusic') ...[
           const SizedBox(height: 6),
           Text(
-            'QQ 音乐直连首版支持曲目搜索、普通 LRC 原词与中文翻译；未确认完整音频时不自动装配，可导入本地音频搭配使用。',
+            c.gatewayStatus.qqCookieConfigured
+                ? 'QQ 音乐直连已配置 Cookie：支持曲目搜索、原词、中文翻译与完整音频取流（未确认完整音频时不装配试听片段）。'
+                : 'QQ 音乐游客直连支持搜索、原词、中文翻译与免费全曲播放；VIP 曲目可在「更多 → 网关配置」粘贴 QQ Cookie 解锁，或搭配本地音频。',
             style: AppTextStyle.caption1.of(context).copyWith(
               color: scheme.onSurfaceVariant,
             ),

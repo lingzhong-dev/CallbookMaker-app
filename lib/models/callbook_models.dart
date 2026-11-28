@@ -1030,14 +1030,18 @@ class ArchiveSessionState {
       );
 }
 
-/// Direct Netease account & Cookie connection status model.
+/// Direct music account & Cookie connection status model (Netease + QQ Music).
 class GatewayStatusInfo {
   const GatewayStatusInfo({
     this.reachable = false,
     this.cookieConfigured = false,
     this.cookieMasked = '',
     this.neteaseAccount,
-    this.message = '纯 Dart 直连就绪（免后端 · 支持网易云游客直连 / LRCLIB / 默认曲库）',
+    this.message = '纯 Dart 直连就绪（免后端 · 支持网易云 / QQ 音乐直连 / 默认曲库）',
+    this.qqCookieConfigured = false,
+    this.qqCookieMasked = '',
+    this.qqAccount,
+    this.qqMessage = '',
   });
 
   final bool reachable;
@@ -1045,6 +1049,10 @@ class GatewayStatusInfo {
   final String cookieMasked;
   final String? neteaseAccount;
   final String message;
+  final bool qqCookieConfigured;
+  final String qqCookieMasked;
+  final String? qqAccount;
+  final String qqMessage;
 
   GatewayStatusInfo copyWith({
     bool? reachable,
@@ -1052,11 +1060,19 @@ class GatewayStatusInfo {
     String? cookieMasked,
     String? neteaseAccount,
     String? message,
+    bool? qqCookieConfigured,
+    String? qqCookieMasked,
+    String? qqAccount,
+    String? qqMessage,
   }) => GatewayStatusInfo(
     reachable: reachable ?? this.reachable,
     cookieConfigured: cookieConfigured ?? this.cookieConfigured,
     cookieMasked: cookieMasked ?? this.cookieMasked,
     neteaseAccount: neteaseAccount ?? this.neteaseAccount,
     message: message ?? this.message,
+    qqCookieConfigured: qqCookieConfigured ?? this.qqCookieConfigured,
+    qqCookieMasked: qqCookieMasked ?? this.qqCookieMasked,
+    qqAccount: qqAccount ?? this.qqAccount,
+    qqMessage: qqMessage ?? this.qqMessage,
   );
 }

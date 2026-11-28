@@ -22,9 +22,13 @@ class GatewayConfigPanel extends StatefulWidget {
 class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
   late final TextEditingController _neteaseCookieCtrl;
   final FocusNode _neteaseCookieFocus = FocusNode();
+  late final TextEditingController _qqCookieCtrl;
+  final FocusNode _qqCookieFocus = FocusNode();
 
   String _lastSyncedCookie = '';
+  String _lastSyncedQqCookie = '';
   bool _obscureCookie = true;
+  bool _obscureQqCookie = true;
   late bool _expanded;
 
   @override
@@ -34,6 +38,8 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
     final c = widget.controller;
     _neteaseCookieCtrl = TextEditingController(text: c.savedNeteaseCookie);
     _lastSyncedCookie = c.savedNeteaseCookie;
+    _qqCookieCtrl = TextEditingController(text: c.savedQqMusicCookie);
+    _lastSyncedQqCookie = c.savedQqMusicCookie;
     c.gatewayListenable.addListener(_syncNetworkControllers);
   }
 
@@ -62,6 +68,14 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
         _neteaseCookieCtrl.text = c.savedNeteaseCookie;
       }
     }
+    if (c.savedQqMusicCookie != _lastSyncedQqCookie) {
+      _lastSyncedQqCookie = c.savedQqMusicCookie;
+      if (!_qqCookieFocus.hasFocus &&
+          c.savedQqMusicCookie.isNotEmpty &&
+          _qqCookieCtrl.text.isEmpty) {
+        _qqCookieCtrl.text = c.savedQqMusicCookie;
+      }
+    }
   }
 
   Future<void> _pasteCookieFromClipboard() async {
@@ -75,11 +89,24 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
     widget.controller.setStatus('已粘贴 Cookie，点击下方按钮验证并保存即可生效');
   }
 
+  Future<void> _pasteQqCookieFromClipboard() async {
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    final raw = clip?.text?.trim() ?? '';
+    if (raw.isEmpty) {
+      widget.controller.setStatus('剪贴板为空，请先复制 QQ 音乐 Cookie');
+      return;
+    }
+    _qqCookieCtrl.text = raw;
+    widget.controller.setStatus('已粘贴 QQ 音乐 Cookie，点击下方按钮验证并保存即可生效');
+  }
+
   @override
   void dispose() {
     widget.controller.gatewayListenable.removeListener(_syncNetworkControllers);
     _neteaseCookieCtrl.dispose();
     _neteaseCookieFocus.dispose();
+    _qqCookieCtrl.dispose();
+    _qqCookieFocus.dispose();
     super.dispose();
   }
 
@@ -164,7 +191,7 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
               if (_expanded) ...[
                 const SizedBox(height: 10),
                 Text(
-                  '免配置后端：App 内置直接连接引擎检索网易云与 LRCLIB，并内置离线日语形态素词典自动标注假名与罗马音；粘贴 MUSIC_U 可登录账号解锁完整试听。',
+                  '免配置后端：App 内置直接连接引擎检索网易云与 QQ 音乐，并内置离线日语形态素词典自动标注假名与罗马音；粘贴 Cookie 可解锁完整 VIP 音源。',
                   style: AppTextStyle.caption1.of(context).copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -197,6 +224,12 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
                     else if (gw.cookieConfigured)
                       TonalChip(
                         label: '已存 Cookie',
+                        color: scheme.secondaryContainer,
+                        foregroundColor: scheme.onSecondaryContainer,
+                      ),
+                    if (gw.qqCookieConfigured)
+                      TonalChip(
+                        label: '已存 QQ Cookie',
                         color: scheme.secondaryContainer,
                         foregroundColor: scheme.onSecondaryContainer,
                       ),
@@ -322,6 +355,97 @@ class _GatewayConfigPanelState extends State<GatewayConfigPanel> {
                   const SizedBox(height: 8),
                   Text(
                     gw.message,
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'QQ 音乐 Cookie（可选：免费曲目游客可播，VIP 曲目需含 uin 与 qm_keyst）',
+                        style: AppTextStyle.caption1
+                            .of(context, emphasized: true)
+                            .copyWith(color: scheme.onSurface),
+                      ),
+                    ),
+                    if (gw.qqCookieConfigured && gw.qqCookieMasked.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          '已存: ${gw.qqCookieMasked}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.caption1.of(context).copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  key: const ValueKey('qqmusic-cookie-input'),
+                  controller: _qqCookieCtrl,
+                  focusNode: _qqCookieFocus,
+                  obscureText: _obscureQqCookie,
+                  maxLines: _obscureQqCookie ? 1 : 3,
+                  minLines: 1,
+                  decoration: const InputDecoration(
+                    hintText: '粘贴 QQ 音乐网页完整 Cookie（含 uin=...; qm_keyst=...；留空仅免费全曲）',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TonalButton(
+                      size: TonalButtonSize.compact,
+                      label: '粘贴 QQ Cookie',
+                      onPressed: _pasteQqCookieFromClipboard,
+                    ),
+                    TonalButton(
+                      size: TonalButtonSize.compact,
+                      label: _obscureQqCookie ? '显示 QQ 明文' : '隐藏 QQ Cookie',
+                      onPressed: () =>
+                          setState(() => _obscureQqCookie = !_obscureQqCookie),
+                    ),
+                    TonalButton(
+                      size: TonalButtonSize.compact,
+                      label: '清空 QQ 输入',
+                      onPressed: () => setState(() => _qqCookieCtrl.clear()),
+                    ),
+                    TonalButton(
+                      size: TonalButtonSize.compact,
+                      label: '检测 QQ 取流',
+                      onPressed: () =>
+                          c.refreshQqMusicStatus(probeDirect: true),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                FilledButton(
+                  key: const ValueKey('qqmusic-cookie-save-button'),
+                  onPressed: c.isConfiguringQqCookie
+                      ? null
+                      : () async {
+                          await c.saveAndVerifyQqMusicCookie(
+                            cookie: _qqCookieCtrl.text,
+                          );
+                        },
+                  child: Text(
+                    c.isConfiguringQqCookie
+                        ? '正在验证与保存 QQ Cookie...'
+                        : '验证并保存 QQ Cookie（直接连接）',
+                  ),
+                ),
+                if (gw.qqMessage.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    gw.qqMessage,
                     style: AppTextStyle.caption1.of(context).copyWith(
                       color: scheme.onSurfaceVariant,
                     ),

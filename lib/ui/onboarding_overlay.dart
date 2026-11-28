@@ -719,7 +719,7 @@ class _OnboardingOverlayState extends State<OnboardingOverlay>
           scheme,
           glyph: CallbookGlyphs.archive,
           title: '选歌导入，自动识别间奏分段',
-          subtitle: '支持网易云直连、LRCLIB 检索与本地音轨导入，解析歌词后自动切分前奏、间奏与尾奏空档。',
+          subtitle: '支持网易云直连、QQ 音乐检索与本地音轨导入，解析歌词后自动切分前奏、间奏与尾奏空档。',
           tags: const ['直连检索', '本地音频 + LRC', '自动划分前/间/尾奏'],
         ),
         const SizedBox(height: 18),

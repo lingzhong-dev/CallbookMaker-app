@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/callbook_models.dart';
 import '../utils/lrc_ruby_parser.dart';
+import '../utils/qqmusic_cookie_utils.dart';
 
 /// Strict error/status classifications for QQ Music pure-Dart requests.
 enum QqMusicErrorKind {
@@ -32,6 +33,32 @@ class QqMusicApiException implements Exception {
   String toString() => message;
 }
 
+class QqMusicAccountProbe {
+  const QqMusicAccountProbe({
+    required this.reachable,
+    required this.cookieConfigured,
+    required this.cookieMasked,
+    this.uin,
+    required this.message,
+  });
+
+  final bool reachable;
+  final bool cookieConfigured;
+  final String cookieMasked;
+  final String? uin;
+  final String message;
+}
+
+class QqMusicAudioResolution {
+  const QqMusicAudioResolution({
+    required this.audioUrl,
+    required this.playability,
+  });
+
+  final String audioUrl;
+  final AudioPlayability playability;
+}
+
 /// Pure-Dart QQ Music client for explicitly requested song search, normal LRC
 /// lyrics, and Chinese translation without preview clip audio pollution.
 class QqMusicDirectClient {
@@ -40,6 +67,7 @@ class QqMusicDirectClient {
     String lyricUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg',
     String fallbackLyricUrl =
         'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+    String vkeyUrl = 'https://u.y.qq.com/cgi-bin/musicu.fcg',
     http.Client? httpClient,
     int maxRetries = 2,
     Duration requestTimeout = const Duration(seconds: 8),
@@ -47,6 +75,7 @@ class QqMusicDirectClient {
   }) : _searchUrl = searchUrl.trim(),
        _lyricUrl = lyricUrl.trim(),
        _fallbackLyricUrl = fallbackLyricUrl.trim(),
+       _vkeyUrl = vkeyUrl.trim(),
        _http = httpClient ?? http.Client(),
        _maxRetries = maxRetries < 0 ? 0 : maxRetries,
        _requestTimeout = requestTimeout,
@@ -78,6 +107,7 @@ class QqMusicDirectClient {
   final String _searchUrl;
   final String _lyricUrl;
   final String _fallbackLyricUrl;
+  final String _vkeyUrl;
   final http.Client _http;
   final int _maxRetries;
   final Duration _requestTimeout;
@@ -217,16 +247,12 @@ class QqMusicDirectClient {
         (item['interval'] as num?) ?? num.tryParse('${item['interval'] ?? ''}');
     final durationMs = secondsToDurationMs(intervalNum);
 
-    final previewObj = item['preview'];
-    final previewTryEnd = previewObj is Map
-        ? (_parseInt(previewObj['tryend']) ??
-              _parseInt(previewObj['try_end']) ??
-              0)
-        : 0;
-    final tryEnd = _parseInt(item['try_end']) ?? previewTryEnd;
-    final playability = tryEnd > 0
+    final payObj = item['pay'];
+    final payPlay = payObj is Map ? (_parseInt(payObj['payplay']) ?? 0) : 0;
+    final explicitTryEnd = _parseInt(item['try_end']) ?? 0;
+    final playability = explicitTryEnd > 0
         ? AudioPlayability.previewClip
-        : AudioPlayability.unknown;
+        : (payPlay > 0 ? AudioPlayability.unknown : AudioPlayability.unknown);
 
     return TrackSummary(
       id: primaryId,
@@ -237,7 +263,7 @@ class QqMusicDirectClient {
       durationMs: durationMs,
       bpm: null,
       hasSyncedLyrics: true,
-      hasAudioUrl: false,
+      hasAudioUrl: payPlay == 0 && explicitTryEnd <= 0,
       provider: providerId,
       songmid: songmid,
       songid: songid,
@@ -586,12 +612,227 @@ class QqMusicDirectClient {
     return topMap;
   }
 
-  /// Fetches normal LRC lyrics and optional Chinese translation for a QQ Music track.
+  static bool _isTrialOrPreviewPurl(String purl) {
+    final lower = purl.toLowerCase();
+    return lower.startsWith('rs02') ||
+        lower.contains('/rs02') ||
+        lower.contains('preview') ||
+        lower.contains('try_');
+  }
+
+  static String _normalizeStreamBaseUrl(String rawSip) {
+    var base = rawSip.trim();
+    if (base.isEmpty) return '';
+    if (base.startsWith('http://')) {
+      base = 'https://${base.substring('http://'.length)}';
+    }
+    if (!base.endsWith('/')) {
+      base = '$base/';
+    }
+    return base;
+  }
+
+  /// Resolves a playable full-track audio URL via QQ Music `CgiGetVkey`.
+  ///
+  /// Free tracks (`payplay == 0`) resolve without a Cookie; VIP tracks require
+  /// a logged-in Cookie containing `uin` and `qm_keyst` / `qqmusic_key`.
+  /// Never attaches short preview/trial streams as main audio.
+  Future<QqMusicAudioResolution> fetchSongAudioUrl({
+    required String songmid,
+    String? mediaMid,
+    String cookie = '',
+  }) async {
+    final cleanMid = songmid.trim();
+    if (cleanMid.isEmpty || _vkeyUrl.isEmpty) {
+      return const QqMusicAudioResolution(
+        audioUrl: '',
+        playability: AudioPlayability.unplayable,
+      );
+    }
+
+    final normCookie = normalizeQqMusicCookie(cookie);
+    final uin = normCookie.isNotEmpty ? extractQqMusicUin(normCookie) : '0';
+
+    try {
+      return await _executeWithRetry<QqMusicAudioResolution>(() async {
+        final body = jsonEncode(<String, Object?>{
+          'comm': <String, Object?>{
+            'ct': 24,
+            'cv': 0,
+            'uin': uin,
+          },
+          'req_0': <String, Object?>{
+            'module': 'vkey.GetVkeyServer',
+            'method': 'CgiGetVkey',
+            'param': <String, Object?>{
+              'guid': '10000',
+              'songmid': <String>[cleanMid],
+              'songtype': const <int>[0],
+              'uin': uin,
+              'loginflag': 1,
+              'platform': '20',
+            },
+          },
+        });
+        final headers = <String, String>{
+          ..._defaultHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          if (normCookie.isNotEmpty) 'Cookie': normCookie,
+        };
+        final resp = await _http
+            .post(Uri.parse(_vkeyUrl), headers: headers, body: body)
+            .timeout(_requestTimeout);
+
+        if (resp.statusCode == 429 || resp.statusCode >= 500) {
+          throw QqMusicApiException(
+            QqMusicErrorKind.networkOrServiceFailure,
+            'QQ 音乐音频取流服务暂不可用 (HTTP ${resp.statusCode})',
+            retryable: true,
+          );
+        }
+        if (resp.statusCode != 200) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unplayable,
+          );
+        }
+
+        final Object? decoded;
+        try {
+          decoded = _decodeJsonOrJsonp(resp.bodyBytes);
+        } on FormatException {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unknown,
+          );
+        }
+        if (decoded is! Map<dynamic, dynamic>) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unknown,
+          );
+        }
+
+        final req0 = decoded['req_0'];
+        if (req0 is! Map) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unplayable,
+          );
+        }
+        final data = req0['data'];
+        if (data is! Map) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unplayable,
+          );
+        }
+        final midInfos = data['midurlinfo'];
+        if (midInfos is! List || midInfos.isEmpty || midInfos.first is! Map) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unplayable,
+          );
+        }
+        final firstInfo = midInfos.first as Map;
+        final purl = (firstInfo['purl'] ?? '').toString().trim();
+        if (purl.isEmpty) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.unplayable,
+          );
+        }
+        if (_isTrialOrPreviewPurl(purl)) {
+          return const QqMusicAudioResolution(
+            audioUrl: '',
+            playability: AudioPlayability.previewClip,
+          );
+        }
+
+        String sipBase = '';
+        final sips = data['sip'];
+        if (sips is List) {
+          for (final rawSip in sips) {
+            final candidate = _normalizeStreamBaseUrl(rawSip?.toString() ?? '');
+            if (candidate.isNotEmpty) {
+              sipBase = candidate;
+              break;
+            }
+          }
+        }
+        if (sipBase.isEmpty) {
+          sipBase = 'https://aqqmusic.tc.qq.com/';
+        }
+        final resolvedUrl = purl.startsWith('http://') || purl.startsWith('https://')
+            ? (purl.startsWith('http://')
+                  ? 'https://${purl.substring('http://'.length)}'
+                  : purl)
+            : '$sipBase${purl.startsWith('/') ? purl.substring(1) : purl}';
+
+        return QqMusicAudioResolution(
+          audioUrl: resolvedUrl,
+          playability: AudioPlayability.full,
+        );
+      });
+    } catch (_) {
+      return const QqMusicAudioResolution(
+        audioUrl: '',
+        playability: AudioPlayability.unplayable,
+      );
+    }
+  }
+
+  /// Validates QQ Music direct reachability and Cookie credentials (`uin` + `qm_keyst`).
+  Future<QqMusicAccountProbe> probeAccount({String cookie = ''}) async {
+    final normCookie = normalizeQqMusicCookie(cookie);
+    final configured = normCookie.isNotEmpty;
+    final masked = configured ? maskQqMusicCookie(normCookie) : '';
+    final uin = configured ? extractQqMusicUin(normCookie) : '0';
+    final key = configured ? extractQqMusicKey(normCookie) : '';
+
+    if (configured && key.isEmpty) {
+      return QqMusicAccountProbe(
+        reachable: true,
+        cookieConfigured: true,
+        cookieMasked: masked,
+        uin: uin != '0' ? uin : null,
+        message: '已保存 QQ Cookie，但未检测到 qm_keyst / qqmusic_key 字段，VIP 曲目可能无法解锁',
+      );
+    }
+
+    final probe = await fetchSongAudioUrl(
+      songmid: '001qRbc92MyTjS',
+      cookie: normCookie,
+    );
+    final ok = probe.playability == AudioPlayability.full;
+    if (!configured) {
+      return QqMusicAccountProbe(
+        reachable: ok,
+        cookieConfigured: false,
+        cookieMasked: '',
+        message: ok
+            ? 'QQ 音乐直连就绪（游客模式可播放免费全曲；VIP 曲目可粘贴 Cookie 解锁）'
+            : 'QQ 音乐游客模式已就绪（当前网络未能拉取测试音频，仍支持歌词与翻译）',
+      );
+    }
+    return QqMusicAccountProbe(
+      reachable: ok,
+      cookieConfigured: true,
+      cookieMasked: masked,
+      uin: uin != '0' ? uin : null,
+      message: ok
+          ? 'QQ 音乐 Cookie 已保存并连通直连取流${uin != '0' ? '（uin: $uin）' : ''}'
+          : 'QQ 音乐 Cookie 已保存，但取流探测未返回可用直链（请检查网络或 Cookie 有效性）',
+    );
+  }
+
+  /// Fetches normal LRC lyrics, optional Chinese translation, and playable full audio for a QQ Music track.
   Future<TrackDetailResponse> fetchTrackDetail(
     String trackId, {
     String? songmid,
     int? songid,
     String? mediaMid,
+    String cookie = '',
     TrackSummary? fallbackSummary,
   }) async {
     final resolvedMid =
@@ -685,11 +926,24 @@ class QqMusicDirectClient {
           : _decodeStrictBase64Utf8(rawBase64Trans, label: '译文');
       final translatedLrc = _sanitizeTranslatedLrc(decodedTrans);
 
-      final rawAudioUrl = _nonEmptyTrimmed(payload['audioUrl']) ?? '';
+      var rawAudioUrl = _nonEmptyTrimmed(payload['audioUrl']) ?? '';
       final rawPlayability = payload['audioPlayability']?.toString();
-      final playability = rawPlayability != null
-          ? AudioPlayability.fromJson(rawPlayability)
-          : AudioPlayability.unplayable;
+      AudioPlayability playability;
+      if (rawPlayability != null) {
+        playability = AudioPlayability.fromJson(rawPlayability);
+      } else if (rawAudioUrl.isNotEmpty) {
+        playability = AudioPlayability.full;
+      } else if (resolvedMid.isNotEmpty) {
+        final audioRes = await fetchSongAudioUrl(
+          songmid: resolvedMid,
+          mediaMid: resolvedMediaMid,
+          cookie: cookie,
+        );
+        rawAudioUrl = audioRes.audioUrl;
+        playability = audioRes.playability;
+      } else {
+        playability = AudioPlayability.unplayable;
+      }
 
       final lines = parseLrcOffline(rawLrc, translationLrc: translatedLrc);
       final summary = TrackSummary(

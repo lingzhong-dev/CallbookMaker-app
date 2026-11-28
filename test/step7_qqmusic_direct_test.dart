@@ -12,6 +12,8 @@ import 'package:live_call_studio/services/netease_direct_client.dart';
 import 'package:live_call_studio/services/qqmusic_direct_client.dart';
 import 'package:live_call_studio/state/callbook_controller.dart';
 import 'package:live_call_studio/ui/widgets/audio_source_panel.dart';
+import 'package:live_call_studio/ui/widgets/gateway_config_panel.dart';
+import 'package:live_call_studio/utils/qqmusic_cookie_utils.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -97,6 +99,28 @@ Map<String, Object?> _qqLyricPayload(Map<String, Object?> data) => {
   'req': {'code': 0, 'data': data},
 };
 
+Map<String, Object?> _qqVkeyPayload({
+  String purl = '',
+  List<String> sip = const ['http://aqqmusic.tc.qq.com/'],
+}) => {
+  'code': 0,
+  'req_0': {
+    'code': 0,
+    'data': {
+      'sip': sip,
+      'midurlinfo': [
+        {'purl': purl},
+      ],
+    },
+  },
+};
+
+bool _isVkeyRequest(http.Request req) {
+  if (!req.url.path.contains('musicu.fcg') || req.body.isEmpty) return false;
+  final body = jsonDecode(req.body) as Map<String, dynamic>;
+  return body.containsKey('req_0');
+}
+
 String _extractLyricMid(http.Request req) {
   if (req.url.path.contains('musicu.fcg')) {
     final body = jsonDecode(req.body) as Map<String, dynamic>;
@@ -163,7 +187,7 @@ void main() {
                     ],
                     'albumname': '叶惠美',
                     'media_mid': '0039MnYb0qxYhV',
-                    'preview': {'trybegin': 1000, 'tryend': 31000},
+                    'try_end': 31000,
                   },
                 ]),
               );
@@ -171,6 +195,9 @@ void main() {
             if (query == 'timeout_fail') {
               throw TimeoutException('timed out');
             }
+          }
+          if (_isVkeyRequest(req)) {
+            return _jsonResp(_qqVkeyPayload(purl: ''));
           }
           final mid = _extractLyricMid(req);
           if (mid == 'bad_b64') {
@@ -406,6 +433,9 @@ void main() {
       final qqClient = QqMusicDirectClient(
         retryDelay: Duration.zero,
         httpClient: MockClient((req) async {
+          if (_isVkeyRequest(req)) {
+            return _jsonResp(_qqVkeyPayload(purl: ''));
+          }
           return _jsonResp(
             _qqLyricPayload({
               'retcode': 0,
@@ -494,6 +524,9 @@ void main() {
             );
           }
 
+          if (_isVkeyRequest(req)) {
+            return _jsonResp(_qqVkeyPayload(purl: ''));
+          }
           final mid = _extractLyricMid(req);
           if (mid == '001SlowMid') {
             return trackCompleter1.future;
@@ -609,6 +642,9 @@ void main() {
                 ]),
               );
             }
+            if (_isVkeyRequest(req)) {
+              return _jsonResp(_qqVkeyPayload(purl: ''));
+            }
             return _jsonResp(
               _qqLyricPayload({
                 'retcode': 0,
@@ -649,6 +685,8 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          // LRCLIB entry is removed; only 自动聚合 / 网易云直连 / QQ 音乐 remain.
+          expect(find.text('LRCLIB'), findsNothing);
           final qqChip = find.text('QQ 音乐');
           expect(qqChip, findsOneWidget);
           await tester.ensureVisible(qqChip);
@@ -705,6 +743,163 @@ void main() {
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
         }
+      }
+    });
+
+    test('QQ Music Cookie utils, CgiGetVkey full audio streaming (guest + Cookie), trial rejection & GatewayConfigPanel persistence', () async {
+      // 1. Cookie utils
+      final norm = normalizeQqMusicCookie(
+        'Cookie: uin=o0123456789; qm_keyst=Q_H_L_abcdef123456; other=val',
+      );
+      expect(extractQqMusicUin(norm), '123456789');
+      expect(extractQqMusicKey(norm), 'Q_H_L_abcdef123456');
+      expect(maskQqMusicCookie(norm), contains('12***89'));
+      expect(maskQqMusicCookie(norm), contains('Q_H_***3456'));
+      expect(normalizeQqMusicCookie('   '), isEmpty);
+
+      // 2. Guest free track & Cookie VIP track via CgiGetVkey + RS02 trial rejection
+      String? seenCookieHeader;
+      String? seenUin;
+      final qqClient = QqMusicDirectClient(
+        retryDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          if (_isVkeyRequest(req)) {
+            seenCookieHeader = req.headers['Cookie'];
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            seenUin = (body['comm'] as Map)['uin'].toString();
+            final mid =
+                (((body['req_0'] as Map)['param'] as Map)['songmid'] as List)
+                    .first
+                    .toString();
+            if (mid == '001TrialMid') {
+              return _jsonResp(
+                _qqVkeyPayload(purl: 'RS02001TrialMid.m4a?vkey=trial'),
+              );
+            }
+            if (mid == '001VipMid' && (seenCookieHeader ?? '').isEmpty) {
+              return _jsonResp(_qqVkeyPayload(purl: ''));
+            }
+            return _jsonResp(
+              _qqVkeyPayload(purl: 'C400004FullStream.m4a?vkey=ok123'),
+            );
+          }
+          return _jsonResp(
+            _qqLyricPayload({
+              'retcode': 0,
+              'lyric': _b64('[00:05.00] テスト歌詞'),
+              'trans': _b64('[00:05.00] 测试译文'),
+            }),
+          );
+        }),
+      );
+
+      SharedPreferences.setMockInitialValues({
+        'live_call_studio_onboarding_v1': true,
+      });
+      final controller = _makeController(qqClient: qqClient);
+      try {
+        await controller.init();
+
+        // Guest free track gets full HTTPS stream automatically.
+        final freeDetail = await qqClient.fetchTrackDetail('001FreeMid');
+        expect(freeDetail.audioPlayability, AudioPlayability.full);
+        expect(
+          freeDetail.audioUrl,
+          'https://aqqmusic.tc.qq.com/C400004FullStream.m4a?vkey=ok123',
+        );
+
+        // RS02 trial stream is rejected as previewClip.
+        final trialDetail = await qqClient.fetchTrackDetail('001TrialMid');
+        expect(trialDetail.audioPlayability, AudioPlayability.previewClip);
+        expect(trialDetail.audioUrl, isEmpty);
+
+        // VIP track without Cookie -> unplayable (no audio), with Cookie -> full HTTPS stream!
+        final vipGuest = await qqClient.fetchTrackDetail('001VipMid');
+        expect(vipGuest.audioPlayability, AudioPlayability.unplayable);
+        expect(vipGuest.audioUrl, isEmpty);
+
+        final savedOk = await controller.saveAndVerifyQqMusicCookie(
+          cookie: 'uin=o0987654321; qm_keyst=Q_H_L_vipkey999999',
+        );
+        expect(savedOk, isTrue);
+        expect(controller.gatewayStatus.qqCookieConfigured, isTrue);
+        expect(seenUin, '987654321');
+        expect(seenCookieHeader, contains('qm_keyst=Q_H_L_vipkey999999'));
+
+        await controller.loadRemoteTrack(
+          const TrackSummary(
+            id: '001VipMid',
+            platform: 'qqmusic',
+            provider: 'qqmusic_direct',
+            title: 'VIP Track',
+            artist: 'Artist',
+            durationMs: 210000,
+            songmid: '001VipMid',
+          ),
+        );
+        expect(
+          controller.project.meta.audioUrl,
+          'https://aqqmusic.tc.qq.com/C400004FullStream.m4a?vkey=ok123',
+        );
+        expect(controller.lastTrackLoadErrorKind, isNull);
+      } finally {
+        controller.dispose();
+      }
+    });
+
+    testWidgets('GatewayConfigPanel renders QQ Music Cookie section cleanly at 390x844 with zero overflow', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'live_call_studio_onboarding_v1': true,
+      });
+      final qqClient = QqMusicDirectClient(
+        retryDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          return _jsonResp(
+            _qqVkeyPayload(purl: 'C400004Probe.m4a?vkey=probe'),
+          );
+        }),
+      );
+      final controller = _makeController(qqClient: qqClient);
+      await controller.init();
+      final errors = <FlutterErrorDetails>[];
+      final prevOnError = FlutterError.onError;
+      FlutterError.onError = (details) => errors.add(details);
+      try {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          prism.PrismApp(
+            title: 'QQ Cookie Panel Test',
+            theme: controller.buildPrismTheme(Brightness.light),
+            darkTheme: controller.buildPrismTheme(Brightness.dark),
+            themeMode: controller.themeMode,
+            localizationsDelegates: const [
+              _TestUiLocalizationsDelegate(),
+              DefaultWidgetsLocalizations.delegate,
+            ],
+            supportedLocales: const [Locale('zh', 'CN'), Locale('zh')],
+            home: SingleChildScrollView(
+              child: GatewayConfigPanel(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('qqmusic-cookie-input')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('qqmusic-cookie-save-button')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('LRCLIB'), findsNothing);
+        expect(errors, isEmpty);
+      } finally {
+        FlutterError.onError = prevOnError;
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        controller.dispose();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
       }
     });
   });

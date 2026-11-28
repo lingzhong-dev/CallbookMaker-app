@@ -10,6 +10,7 @@ class ProjectStorage {
   static const _layersKey = 'live_call_studio_display_layers_v1';
   static const _themeKey = 'live_call_studio_theme_v1';
   static const _neteaseCookieKey = 'live_call_studio_netease_cookie_v1';
+  static const _qqMusicCookieKey = 'live_call_studio_qqmusic_cookie_v1';
   static const _archivesKey = 'live_call_studio_archives_v1';
   static const _archiveSessionKey = 'live_call_studio_archive_session_v1';
   static const _onboardingKey = 'live_call_studio_onboarding_v1';
@@ -124,6 +125,16 @@ class ProjectStorage {
   Future<void> saveNeteaseCookie(String cookie) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_neteaseCookieKey, cookie);
+  }
+
+  Future<String?> loadQqMusicCookie() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_qqMusicCookieKey);
+  }
+
+  Future<void> saveQqMusicCookie(String cookie) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_qqMusicCookieKey, cookie);
   }
 
   Future<List<CallbookArchiveEntry>> loadArchives() async {

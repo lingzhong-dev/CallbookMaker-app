@@ -20,6 +20,7 @@ import '../services/qqmusic_direct_client.dart';
 import '../utils/aligned_calls.dart';
 import '../utils/lrc_ruby_parser.dart';
 import '../utils/netease_cookie_utils.dart';
+import '../utils/qqmusic_cookie_utils.dart';
 import '../utils/section_detector.dart';
 import '../utils/shortcut_validator.dart';
 
@@ -304,6 +305,8 @@ class CallbookController extends ChangeNotifier {
   List<LyricLine> _restorableCreditLines = const [];
   GatewayStatusInfo _gatewayStatus = const GatewayStatusInfo();
   String _savedNeteaseCookie = '';
+  String _savedQqMusicCookie = '';
+  bool _isConfiguringQqCookie = false;
   String _statusMessage = '已就绪 · CallbookMaker';
   List<TrackSummary> _searchResults = const [];
   List<CallbookArchiveEntry> _archives = const [];
@@ -449,6 +452,8 @@ class CallbookController extends ChangeNotifier {
   bool get isAnnotatingRuby => _isAnnotatingRuby;
   GatewayStatusInfo get gatewayStatus => _gatewayStatus;
   String get savedNeteaseCookie => _savedNeteaseCookie;
+  String get savedQqMusicCookie => _savedQqMusicCookie;
+  bool get isConfiguringQqCookie => _isConfiguringQqCookie;
   String get statusMessage => _statusMessage;
   List<TrackSummary> get searchResults => _searchResults;
   String siteText(String defaultText) => defaultText;
@@ -739,7 +744,54 @@ class CallbookController extends ChangeNotifier {
 
     if (meta.platform == QqMusicDirectClient.platformId ||
         meta.sourceProvider == QqMusicDirectClient.providerId) {
-      // First-version QQ Music integration never attaches unverified/preview audio.
+      if (url.isNotEmpty && !url.startsWith('blob:')) {
+        try {
+          await _audio.setAudioSource(
+            url: url,
+            fallbackDurationMs: durationMs,
+          );
+          return;
+        } catch (_) {
+          if (isStale()) return;
+        }
+      }
+      final resolvedMid = (meta.songmid ?? meta.trackId ?? '').trim();
+      if (refreshExpiredRemoteUrl && resolvedMid.isNotEmpty) {
+        try {
+          final audioRes = await _qqmusicDirect
+              .fetchSongAudioUrl(
+                songmid: resolvedMid,
+                mediaMid: meta.mediaMid,
+                cookie: _savedQqMusicCookie,
+              )
+              .timeout(const Duration(seconds: 6));
+          if (isStale()) return;
+          if (audioRes.playability == AudioPlayability.full &&
+              audioRes.audioUrl.trim().isNotEmpty) {
+            final freshUrl = audioRes.audioUrl.trim();
+            if (_project.meta.title == proj.meta.title &&
+                _project.meta.platform == proj.meta.platform) {
+              _setProject(
+                _project.copyWith(
+                  meta: _project.meta.copyWith(audioUrl: freshUrl),
+                ),
+              );
+            }
+            try {
+              await _audio.setAudioSource(
+                url: freshUrl,
+                fallbackDurationMs: durationMs,
+              );
+              schedulePersist(markDirty: false);
+              return;
+            } catch (_) {
+              if (isStale()) return;
+            }
+          }
+        } catch (_) {
+          if (isStale()) return;
+        }
+      }
       try {
         await _audio.setAudioSource(fallbackDurationMs: durationMs);
       } catch (_) {}
@@ -903,6 +955,10 @@ class CallbookController extends ChangeNotifier {
     final savedCookie = await _storage.loadNeteaseCookie();
     if (savedCookie != null && savedCookie.trim().isNotEmpty) {
       _savedNeteaseCookie = savedCookie;
+    }
+    final savedQqCookie = await _storage.loadQqMusicCookie();
+    if (savedQqCookie != null && savedQqCookie.trim().isNotEmpty) {
+      _savedQqMusicCookie = savedQqCookie;
     }
     final savedTheme = await _storage.loadThemePrefs();
     if (savedTheme != null) {
@@ -1079,6 +1135,12 @@ class CallbookController extends ChangeNotifier {
     final prevAccount = (hasCookie && _gatewayStatus.cookieConfigured)
         ? _gatewayStatus.neteaseAccount
         : null;
+    final hasQqCookie = _savedQqMusicCookie.trim().isNotEmpty;
+    final qqMasked = hasQqCookie ? maskQqMusicCookie(_savedQqMusicCookie) : '';
+    final qqUin = hasQqCookie ? extractQqMusicUin(_savedQqMusicCookie) : '0';
+    final prevQqAccount = hasQqCookie
+        ? (_gatewayStatus.qqAccount ?? (qqUin != '0' ? 'uin:$qqUin' : null))
+        : null;
     _gatewayStatus = GatewayStatusInfo(
       reachable: _gatewayStatus.reachable,
       cookieConfigured: hasCookie,
@@ -1086,7 +1148,15 @@ class CallbookController extends ChangeNotifier {
       neteaseAccount: prevAccount,
       message: hasCookie
           ? '纯 Dart 直连就绪（免后端 · 已加载本地 Cookie${prevAccount != null && prevAccount.isNotEmpty ? " · $prevAccount" : ""}）'
-          : '纯 Dart 直连就绪（免后端 · 支持网易云游客直连 / LRCLIB / 默认曲库）',
+          : '纯 Dart 直连就绪（免后端 · 支持网易云 / QQ 音乐直连 / 默认曲库）',
+      qqCookieConfigured: hasQqCookie,
+      qqCookieMasked: qqMasked,
+      qqAccount: prevQqAccount,
+      qqMessage: _gatewayStatus.qqMessage.isNotEmpty
+          ? _gatewayStatus.qqMessage
+          : (hasQqCookie
+                ? '已加载本地 QQ 音乐 Cookie（支持 VIP 完整音频取流）'
+                : 'QQ 音乐游客直连就绪（免费全曲可直接播放，VIP 曲目可粘贴 Cookie 解锁）'),
     );
     _setStatusInternal('纯 Dart 直连模式 · 免后端直接搜歌演练');
     _notifyGatewayChanged();
@@ -1100,6 +1170,28 @@ class CallbookController extends ChangeNotifier {
       cookieMasked: probe.cookieMasked,
       neteaseAccount: probe.nickname,
       message: probe.message,
+      qqCookieConfigured: _gatewayStatus.qqCookieConfigured,
+      qqCookieMasked: _gatewayStatus.qqCookieMasked,
+      qqAccount: _gatewayStatus.qqAccount,
+      qqMessage: _gatewayStatus.qqMessage,
+    );
+    _setStatusInternal(probe.message);
+    _notifyGatewayChanged();
+    return probe.reachable;
+  }
+
+  Future<bool> _verifyDirectQqMusic({required String cookie}) async {
+    final probe = await _qqmusicDirect.probeAccount(cookie: cookie);
+    _gatewayStatus = GatewayStatusInfo(
+      reachable: _gatewayStatus.reachable,
+      cookieConfigured: _gatewayStatus.cookieConfigured,
+      cookieMasked: _gatewayStatus.cookieMasked,
+      neteaseAccount: _gatewayStatus.neteaseAccount,
+      message: _gatewayStatus.message,
+      qqCookieConfigured: probe.cookieConfigured,
+      qqCookieMasked: probe.cookieMasked,
+      qqAccount: probe.uin != null ? 'uin:${probe.uin}' : null,
+      qqMessage: probe.message,
     );
     _setStatusInternal(probe.message);
     _notifyGatewayChanged();
@@ -1110,6 +1202,38 @@ class CallbookController extends ChangeNotifier {
     _refreshLocalDirectStatus();
     if (probeDirect) {
       await _verifyDirectNetease(cookie: _savedNeteaseCookie);
+    }
+  }
+
+  Future<void> refreshQqMusicStatus({bool probeDirect = false}) async {
+    _refreshLocalDirectStatus();
+    if (probeDirect) {
+      await _verifyDirectQqMusic(cookie: _savedQqMusicCookie);
+    }
+  }
+
+  Future<bool> saveAndVerifyQqMusicCookie({required String cookie}) async {
+    if (_isConfiguringQqCookie) return false;
+    _isConfiguringQqCookie = true;
+    final normCookie = normalizeQqMusicCookie(cookie);
+    if (normCookie.isNotEmpty) {
+      _savedQqMusicCookie = normCookie;
+      await _storage.saveQqMusicCookie(normCookie);
+    } else if (cookie.trim().isEmpty) {
+      _savedQqMusicCookie = '';
+      await _storage.saveQqMusicCookie('');
+    }
+    _setStatusInternal('正在保存 QQ 音乐 Cookie 并检测直连取流...');
+    _notifyGatewayChanged();
+
+    try {
+      return await _verifyDirectQqMusic(cookie: normCookie);
+    } catch (err) {
+      _setStatusInternal('配置 QQ 音乐 Cookie 失败：$err');
+      return false;
+    } finally {
+      _isConfiguringQqCookie = false;
+      _notifyGatewayChanged();
     }
   }
 
@@ -3294,19 +3418,6 @@ class CallbookController extends ChangeNotifier {
         return;
       }
 
-      if (source == 'lrclib') {
-        final results = await _lrclibDirect.searchTracks(cleanQuery);
-        if (_disposed || searchSeq != _searchSeq) return;
-        _searchResults = results;
-        _lastSearchFeedback = results.isEmpty ? 'LRCLIB 未检索到匹配曲目' : '';
-        setStatus(
-          results.isEmpty
-              ? _lastSearchFeedback
-              : '搜索完成 (LRCLIB 直连) · ${results.length} 首',
-        );
-        return;
-      }
-
       if (source == 'custom_proxy') {
         final directResults = await _neteaseDirect.searchTracks(
           cleanQuery,
@@ -3323,7 +3434,7 @@ class CallbookController extends ChangeNotifier {
         return;
       }
 
-      // source == 'auto'
+      // source == 'auto': Netease direct first, then QQ Music direct fallback.
       try {
         final neteaseResults = await _neteaseDirect.searchTracks(
           cleanQuery,
@@ -3338,16 +3449,16 @@ class CallbookController extends ChangeNotifier {
         }
       } catch (_) {
         if (_disposed || searchSeq != _searchSeq) return;
-        // Fallback to LRCLIB
+        // Fallback to QQ Music
       }
 
       try {
-        final lrclibResults = await _lrclibDirect.searchTracks(cleanQuery);
+        final qqResults = await _qqmusicDirect.searchTracks(cleanQuery);
         if (_disposed || searchSeq != _searchSeq) return;
-        if (lrclibResults.isNotEmpty) {
-          _searchResults = lrclibResults;
+        if (qqResults.isNotEmpty) {
+          _searchResults = qqResults;
           _lastSearchFeedback = '';
-          setStatus('搜索完成 (LRCLIB 直连) · ${lrclibResults.length} 首');
+          setStatus('搜索完成 (QQ 音乐直连) · ${qqResults.length} 首');
           return;
         }
       } catch (_) {
@@ -3391,8 +3502,6 @@ class CallbookController extends ChangeNotifier {
           cookie: _savedNeteaseCookie,
           fallbackSummary: summary,
         );
-      } else if (providerName == 'lrclib' || summary.platform == 'lrclib') {
-        detail = await _lrclibDirect.fetchTrackDetail(summary.id);
       } else if (providerName == QqMusicDirectClient.providerId ||
           summary.platform == QqMusicDirectClient.platformId) {
         detail = await _qqmusicDirect.fetchTrackDetail(
@@ -3400,6 +3509,7 @@ class CallbookController extends ChangeNotifier {
           songmid: summary.songmid,
           songid: summary.songid,
           mediaMid: summary.mediaMid,
+          cookie: _savedQqMusicCookie,
           fallbackSummary: summary,
         );
       } else {
@@ -3566,7 +3676,9 @@ class CallbookController extends ChangeNotifier {
       final audioHint = audioFallbackNote.isNotEmpty
           ? audioFallbackNote
           : (isQqMusic && !canAttachRemoteAudio
-                ? '（当前曲目未确认完整音频，暂不装配试听音轨，可导入本地音频搭配使用）'
+                ? (_savedQqMusicCookie.trim().isEmpty
+                      ? '（当前曲目为 VIP/受限或暂无可用音频，可在「更多 → 网关配置」粘贴 QQ 音乐 Cookie 解锁，或导入本地音频搭配使用）'
+                      : '（当前曲目未获取到完整音频，暂不装配试听音轨，可检查 QQ 音乐 Cookie 或导入本地音频搭配使用）')
                 : (effectiveAudioUrl.isEmpty &&
                           detail.track.platform == 'netease'
                       ? '（该曲目暂无可用直链音源，可搭配本地音频或节拍器演练）'
