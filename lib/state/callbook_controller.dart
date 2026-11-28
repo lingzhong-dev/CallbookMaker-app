@@ -159,6 +159,8 @@ class CallbookController extends ChangeNotifier {
        _appUpdateService = appUpdateService ?? AppUpdateService(),
        _allowStartupUpdateCheck =
            allowStartupUpdateCheck ?? !AppPlatform.isWidgetTest,
+       _allowCrossSourceBpmLookup =
+           qqMusicDirectClient != null || !AppPlatform.isWidgetTest,
        _snapClock = audioClock {
     _includeBetaUpdates = _appUpdateService.isCurrentVersionBeta;
     _snapClock?.start();
@@ -209,6 +211,7 @@ class CallbookController extends ChangeNotifier {
   late final AudioPcmDecoder _audioPcmDecoder;
   late final AppUpdateService _appUpdateService;
   final bool _allowStartupUpdateCheck;
+  final bool _allowCrossSourceBpmLookup;
   late final AudioMetronomeService _audio;
 
   // Scoped sub-notifiers to keep high-frequency playback/status updates from
@@ -288,6 +291,7 @@ class CallbookController extends ChangeNotifier {
   int _sourceSwitchSeq = 0;
   int _searchSeq = 0;
   int _trackLoadSeq = 0;
+  int _bpmUserEditSeq = 0;
   QqMusicErrorKind? _lastSearchErrorKind;
   QqMusicErrorKind? _lastTrackLoadErrorKind;
   String _lastSearchFeedback = '';
@@ -1930,6 +1934,7 @@ class CallbookController extends ChangeNotifier {
       setStatus('已锁定 BPM，仅校准首拍位置');
       return;
     }
+    _bpmUserEditSeq++;
     final clamped = bpm.clamp(30, 300);
     if (clamped != _project.meta.bpm) {
       _invalidateDownbeatAnalysis(notify: false);
@@ -4132,6 +4137,22 @@ class CallbookController extends ChangeNotifier {
           onAction: () => restoreFilteredCreditLines(),
         );
       }
+
+      if (_allowCrossSourceBpmLookup &&
+          detail.track.platform == 'netease' &&
+          detail.track.bpm == null &&
+          !_lockBpmCalibrateDownbeat) {
+        unawaited(
+          _tryCrossSourceQqBpmForNetease(
+            title: detail.track.title,
+            artist: detail.track.artist,
+            durationMs: resolvedDurationMs,
+            loadSeq: loadSeq,
+            switchSeq: switchSeq,
+            bpmEditSeq: _bpmUserEditSeq,
+          ),
+        );
+      }
     } catch (err) {
       if (isStale()) return;
       _lastTrackLoadErrorKind = err is QqMusicApiException
@@ -4152,6 +4173,40 @@ class CallbookController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<void> _tryCrossSourceQqBpmForNetease({
+    required String title,
+    required String artist,
+    required int durationMs,
+    required int loadSeq,
+    required int switchSeq,
+    required int bpmEditSeq,
+  }) async {
+    final matchedBpm = await _qqmusicDirect.lookupOfficialBpmByMetadata(
+      title: title,
+      artist: artist,
+      durationMs: durationMs,
+    );
+    if (matchedBpm == null ||
+        _disposed ||
+        loadSeq != _trackLoadSeq ||
+        switchSeq != _sourceSwitchSeq ||
+        bpmEditSeq != _bpmUserEditSeq ||
+        _lockBpmCalibrateDownbeat) {
+      return;
+    }
+    final clamped = matchedBpm.clamp(30, 300);
+    if (clamped != _project.meta.bpm) {
+      _invalidateDownbeatAnalysis(notify: false);
+      _setProject(_project.copyWith(meta: _project.meta.copyWith(bpm: clamped)));
+      _syncEngine();
+      schedulePersist(markDirty: false);
+    }
+    _setStatusInternal('已通过 QQ 音乐跨源匹配官方 BPM：$clamped');
+    _alignmentNotifier.notifyListeners();
+    _playbackNotifier.notifyListeners();
+    _notifyProjectChanged();
   }
 
   CallProjectMeta _mergeExtractedCreditsMeta(

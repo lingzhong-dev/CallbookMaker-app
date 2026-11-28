@@ -412,6 +412,7 @@ class NeteaseDirectClient {
     var artist = fallbackSummary?.artist ?? '';
     var album = fallbackSummary?.album ?? '';
     var durationMs = fallbackSummary?.durationMs ?? 0;
+    int? parsedBpm = fallbackSummary?.bpm;
 
     final songs = detailData?['songs'];
     if (songs is List<dynamic> && songs.isNotEmpty) {
@@ -430,6 +431,9 @@ class NeteaseDirectClient {
         if (parsed.durationMs > 0) {
           durationMs = parsed.durationMs;
         }
+        if (parsed.bpm != null && parsed.bpm! >= 40 && parsed.bpm! <= 300) {
+          parsedBpm = parsed.bpm;
+        }
       }
     }
 
@@ -445,7 +449,7 @@ class NeteaseDirectClient {
       artist: artist.isNotEmpty ? artist : 'Netease Cloud Music',
       album: album,
       durationMs: durationMs,
-      bpm: fallbackSummary?.bpm,
+      bpm: parsedBpm,
       hasSyncedLyrics: rawLrc.trim().isNotEmpty,
       hasAudioUrl: audioUrl.isNotEmpty,
       provider: 'netease_direct',

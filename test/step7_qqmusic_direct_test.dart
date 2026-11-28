@@ -1020,5 +1020,131 @@ void main() {
         tester.view.resetDevicePixelRatio();
       }
     });
+
+    test('lookupOfficialBpmByMetadata matches studio track, filters Live/duration mismatches, and enriches Netease loadRemoteTrack', () async {
+      final qqClient = QqMusicDirectClient(
+        retryDelay: Duration.zero,
+        httpClient: MockClient((req) async {
+          if (req.url.path.contains('client_search_cp')) {
+            return _jsonResp(
+              _qqSearchPayload([
+                {
+                  'songmid': '001LiveVer',
+                  'songid': 101,
+                  'songname': '来自瓦纳海姆 (Live)',
+                  'singer': [
+                    {'name': '洛天依'},
+                  ],
+                  'albumname': 'Live Album',
+                  'interval': 240,
+                },
+                {
+                  'songmid': '002StudioVer',
+                  'songid': 102,
+                  'songname': '来自瓦纳海姆',
+                  'singer': [
+                    {'name': '洛天依'},
+                  ],
+                  'albumname': 'Official Album',
+                  'interval': 210,
+                },
+              ]),
+            );
+          }
+          if (_isSongInfoRequest(req)) {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            final mid =
+                (body['songinfo'] as Map)['param']['song_mid'].toString();
+            return _jsonResp(
+              _qqSongInfoPayload(bpm: mid == '002StudioVer' ? 148 : 132),
+            );
+          }
+          return http.Response('unexpected', 404);
+        }),
+      );
+
+      // Picks studio candidate over Live variant
+      final matched = await qqClient.lookupOfficialBpmByMetadata(
+        title: '来自瓦纳海姆',
+        artist: '洛天依',
+        durationMs: 211000,
+      );
+      expect(matched, 148);
+
+      // Rejects wildly different title / live-only mismatch
+      final noMatch = await qqClient.lookupOfficialBpmByMetadata(
+        title: 'Completely Unrelated Song',
+        artist: 'Other Artist',
+        durationMs: 180000,
+      );
+      expect(noMatch, isNull);
+
+      // Netease loadRemoteTrack without BPM triggers silent cross-source QQ BPM lookup
+      final neteaseClient = NeteaseDirectClient(
+        httpClient: MockClient((req) async {
+          if (req.url.path.contains('song/lyric')) {
+            return _jsonResp({
+              'code': 200,
+              'lrc': {'lyric': '[00:01.00]带我捕捉那道光芒'},
+            });
+          }
+          if (req.url.path.contains('song/detail')) {
+            return _jsonResp({
+              'code': 200,
+              'songs': [
+                {
+                  'id': 778899,
+                  'name': '来自瓦纳海姆',
+                  'ar': [
+                    {'name': '洛天依'},
+                  ],
+                  'al': {'name': 'Official Album'},
+                  'dt': 211000,
+                },
+              ],
+            });
+          }
+          if (req.url.path.contains('song/url')) {
+            return _jsonResp({
+              'code': 200,
+              'data': [
+                {'id': 778899, 'url': ''},
+              ],
+            });
+          }
+          return http.Response('ok', 200);
+        }),
+      );
+
+      SharedPreferences.setMockInitialValues({
+        'live_call_studio_onboarding_v1': true,
+      });
+      final controller = CallbookController(
+        neteaseDirectClient: neteaseClient,
+        qqMusicDirectClient: qqClient,
+        enableAudioOutput: false,
+      );
+      try {
+        await controller.init();
+        controller.setBpm(120);
+
+        await controller.loadRemoteTrack(
+          const TrackSummary(
+            id: '778899',
+            platform: 'netease',
+            provider: 'netease_direct',
+            title: '来自瓦纳海姆',
+            artist: '洛天依',
+            durationMs: 211000,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        expect(controller.project.meta.bpm, 148);
+        expect(controller.statusMessage, contains('148'));
+      } finally {
+        controller.dispose();
+      }
+    });
   });
 }

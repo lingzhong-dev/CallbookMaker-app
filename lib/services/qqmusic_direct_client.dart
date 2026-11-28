@@ -835,6 +835,143 @@ class QqMusicDirectClient {
     }
   }
 
+  static final RegExp _matchStripPunctPattern = RegExp(
+    r'''[\s\-_·・,，.。!！?？'"「」『』()（）\[\]【】]+''',
+  );
+  static final RegExp _matchParenPattern = RegExp(
+    r'[\(（\[【][^\)）\]】]*[\)）\]】]',
+  );
+  static final RegExp _variantMarkerPattern = RegExp(
+    r'(live|remix|dj|cover|acoustic|unplugged|inst\.?|instrumental|off\s*vocal|翻唱|伴奏|纯音乐|现场版|演唱会)',
+    caseSensitive: false,
+  );
+  static final RegExp _artistSplitPattern = RegExp(
+    r'\s*(?:/|、|,|，|&|;|；|feat\.?|ft\.?)\s*',
+    caseSensitive: false,
+  );
+
+  static String _normalizeForMatch(String input) =>
+      input.trim().toLowerCase().replaceAll(_matchStripPunctPattern, '');
+
+  static String _stripBracketed(String input) =>
+      input.replaceAll(_matchParenPattern, ' ').trim();
+
+  static List<String> _extractArtistTokens(String artist) {
+    final trimmed = artist.trim();
+    if (trimmed.isEmpty) return const <String>[];
+    final tokens = <String>[];
+    for (final raw in trimmed.split(_artistSplitPattern)) {
+      final norm = _normalizeForMatch(raw);
+      if (norm.isNotEmpty) {
+        tokens.add(norm);
+      }
+    }
+    return tokens;
+  }
+
+  /// Best-effort cross-source official BPM lookup by [title], [artist], and
+  /// optional [durationMs] for tracks imported from platforms without BPM
+  /// metadata (e.g. Netease Cloud Music).
+  ///
+  /// Candidates are scored on title similarity, artist overlap, variant-marker
+  /// safety (avoiding Live/Remix/Cover mismatches), and duration proximity
+  /// before fetching official BPM via [fetchSongBpm]. Never throws.
+  Future<int?> lookupOfficialBpmByMetadata({
+    required String title,
+    String artist = '',
+    int durationMs = 0,
+  }) async {
+    final cleanTitle = title.trim();
+    final targetNorm = _normalizeForMatch(cleanTitle);
+    if (cleanTitle.isEmpty || targetNorm.isEmpty) return null;
+
+    final targetBaseNorm = _normalizeForMatch(_stripBracketed(cleanTitle));
+    final targetArtistTokens = _extractArtistTokens(artist);
+    final primaryArtist = artist.trim().isEmpty
+        ? ''
+        : artist.trim().split(_artistSplitPattern).first.trim();
+    final query = primaryArtist.isNotEmpty
+        ? '$cleanTitle $primaryArtist'
+        : cleanTitle;
+
+    List<TrackSummary> candidates;
+    try {
+      candidates = await searchTracks(query, limit: 8, page: 1);
+    } catch (_) {
+      return null;
+    }
+    if (candidates.isEmpty) return null;
+
+    final targetHasVariant = _variantMarkerPattern.hasMatch(cleanTitle);
+    final scored = <({TrackSummary track, int score})>[];
+
+    for (final cand in candidates) {
+      final candTitle = cand.title.trim();
+      final candNorm = _normalizeForMatch(candTitle);
+      if (candNorm.isEmpty) continue;
+      final candBaseNorm = _normalizeForMatch(_stripBracketed(candTitle));
+
+      var score = 0;
+      if (candNorm == targetNorm) {
+        score += 60;
+      } else if (targetBaseNorm.isNotEmpty && candBaseNorm == targetBaseNorm) {
+        score += 48;
+      } else {
+        final longer =
+            candNorm.length >= targetNorm.length ? candNorm : targetNorm;
+        final shorter =
+            candNorm.length < targetNorm.length ? candNorm : targetNorm;
+        if (longer.contains(shorter) &&
+            shorter.length / longer.length >= 0.65) {
+          score += 28;
+        } else {
+          continue;
+        }
+      }
+
+      if (!targetHasVariant && _variantMarkerPattern.hasMatch(candTitle)) {
+        score -= 50;
+      }
+
+      if (targetArtistTokens.isNotEmpty) {
+        final candArtistTokens = _extractArtistTokens(cand.artist);
+        final matchedArtist = candArtistTokens.any(
+          (ct) => targetArtistTokens.any(
+            (tt) => ct == tt || ct.contains(tt) || tt.contains(ct),
+          ),
+        );
+        score += matchedArtist ? 30 : -15;
+      }
+
+      if (durationMs > 0 && cand.durationMs > 0) {
+        final diffMs = (durationMs - cand.durationMs).abs();
+        if (diffMs <= 3000) {
+          score += 25;
+        } else if (diffMs <= 8000) {
+          score += 12;
+        } else if (diffMs > 20000) {
+          score -= 40;
+        }
+      }
+
+      if (score >= 55) {
+        scored.add((track: cand, score: score));
+      }
+    }
+
+    if (scored.isEmpty) return null;
+    scored.sort((a, b) => b.score.compareTo(a.score));
+
+    final maxChecks = scored.length < 2 ? scored.length : 2;
+    for (var i = 0; i < maxChecks; i++) {
+      final cand = scored[i].track;
+      final mid = (cand.songmid ?? cand.id).trim();
+      final bpm = await fetchSongBpm(songmid: mid, songid: cand.songid);
+      if (bpm != null) return bpm;
+    }
+    return null;
+  }
+
   /// Validates QQ Music direct reachability and Cookie credentials (`uin` + `qm_keyst`).
   Future<QqMusicAccountProbe> probeAccount({String cookie = ''}) async {
     final normCookie = normalizeQqMusicCookie(cookie);

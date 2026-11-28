@@ -702,14 +702,53 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Root MoreView update card
+        // Level-1 MoreView menu hides update controls (merged exclusively into About)
+        expect(find.text('应用更新'), findsNothing);
+        expect(find.text('启动时自动检查更新'), findsNothing);
+        expect(find.text('接收 Beta 预发布更新'), findsNothing);
+
+        // Verify grouped menu rows align hover shapes with card corners (top 24 / mid 0 / bottom 24)
+        final gatewaySurface = tester.widget<prism.PressSurface>(
+          find.ancestor(
+            of: find.text('网关配置'),
+            matching: find.byType(prism.PressSurface),
+          ).first,
+        );
+        final themeSurface = tester.widget<prism.PressSurface>(
+          find.ancestor(
+            of: find.text('主题'),
+            matching: find.byType(prism.PressSurface),
+          ).first,
+        );
+        final aboutSurface = tester.widget<prism.PressSurface>(
+          find.ancestor(
+            of: find.text('关于'),
+            matching: find.byType(prism.PressSurface),
+          ).first,
+        );
+        expect(
+          gatewaySurface.shape,
+          prism.AppShape.vertical(top: 24.0, bottom: prism.AppCorner.none),
+        );
+        expect(themeSurface.shape, prism.AppShape.none);
+        expect(
+          aboutSurface.shape,
+          prism.AppShape.vertical(top: prism.AppCorner.none, bottom: 24.0),
+        );
+        expect(tester.takeException(), isNull);
+
+        // Navigate into About subpage where all update controls are merged
+        await tester.ensureVisible(find.text('关于'));
+        await tester.tap(find.text('关于'));
+        await tester.pumpAndSettle();
+
         expect(find.text('应用更新'), findsOneWidget);
         expect(find.text('启动时自动检查更新'), findsOneWidget);
         expect(find.text('接收 Beta 预发布更新'), findsOneWidget);
         expect(find.text('检查更新'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
-        // Toggle switches
+        // Toggle switches inside About page
         await tester.ensureVisible(find.text('接收 Beta 预发布更新'));
         final betaSwitch = find.bySemanticsLabel('接收 Beta 预发布更新');
         await tester.tap(betaSwitch);
@@ -740,16 +779,9 @@ void main() {
         await tester.tap(find.text('复制下载链接'));
         await tester.pump();
 
-        // Dismiss dialog and navigate to About subpage
+        // Dismiss dialog cleanly with zero overflow
         await tester.tap(find.text('稍后'));
         await tester.pumpAndSettle();
-
-        await tester.ensureVisible(find.text('关于'));
-        await tester.tap(find.text('关于'));
-        await tester.pumpAndSettle();
-
-        expect(find.text('检查更新'), findsOneWidget);
-        expect(find.text('启动时自动检查更新'), findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         tester.view.resetPhysicalSize();
