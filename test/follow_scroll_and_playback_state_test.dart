@@ -494,7 +494,7 @@ void main() {
                 tester.getSize(lineFinder);
             expect(lineRect.top, greaterThan(stickyBarRect.bottom));
             if (size.width < 600) {
-              final trayToggleFinder = find.text('收起速标');
+              final trayToggleFinder = find.text('速标栏');
               expect(trayToggleFinder, findsOneWidget);
               final trayTop = tester
                   .renderObject<RenderBox>(trayToggleFinder)

@@ -298,27 +298,14 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(find.byType(prism.NavigationDock), findsOneWidget);
           expect(find.byType(prism.NavigationSidebar), findsNothing);
-          expect(find.text('收起速标'), findsOneWidget);
-          expect(find.text('打完跳下句'), findsOneWidget);
-          final tailUpdraftBefore = find
+          expect(find.text('速标栏'), findsOneWidget);
+          expect(find.text('打完跳下句'), findsNothing);
+          final tailUpdraftCollapsed = find
               .text('+ 尾句上升气流')
               .evaluate()
               .length;
-          expect(tailUpdraftBefore, greaterThanOrEqualTo(1));
-          expect(find.text('‹ 上一句'), findsOneWidget);
-          expect(find.text('下一句 ›'), findsOneWidget);
 
-          // Toggle quick tray collapse / reopen works cleanly
-          await tester.tap(find.text('收起速标'));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 500));
-          expect(find.text('速标栏'), findsOneWidget);
-          expect(find.text('打完跳下句'), findsNothing);
-          expect(
-            find.text('+ 尾句上升气流').evaluate().length,
-            tailUpdraftBefore - 1,
-          );
-
+          // Toggle quick tray open / collapse works cleanly
           await tester.tap(find.text('速标栏'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
@@ -326,7 +313,19 @@ void main() {
           expect(find.text('打完跳下句'), findsOneWidget);
           expect(
             find.text('+ 尾句上升气流').evaluate().length,
-            tailUpdraftBefore,
+            tailUpdraftCollapsed + 1,
+          );
+          expect(find.text('‹ 上一句'), findsOneWidget);
+          expect(find.text('下一句 ›'), findsOneWidget);
+
+          await tester.tap(find.text('收起速标'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(find.text('速标栏'), findsOneWidget);
+          expect(find.text('打完跳下句'), findsNothing);
+          expect(
+            find.text('+ 尾句上升气流').evaluate().length,
+            tailUpdraftCollapsed,
           );
 
           // AppBar dedicated theme toggle cycles system -> light -> dark on Mobile
@@ -1815,12 +1814,14 @@ void main() {
           final decodedTheme = jsonDecode(rawTheme!) as Map<String, dynamic>;
           expect(decodedTheme['autoAdvanceOnTag'], isTrue);
 
-          // Resize to mobile (390x844) and confirm mobile quick-tray chip syncs & toggles controller.autoAdvanceOnTag
+          // Resize to mobile (390x844), open the default-collapsed quick-tray, and confirm chip syncs & toggles controller.autoAdvanceOnTag
           await _pumpWithViewport(
             tester,
             LiveCallStudioApp(controller: controller),
             viewport: const Size(390, 844),
           );
+          await tester.tap(find.text('速标栏'));
+          await tester.pumpAndSettle();
           expect(find.text('打完跳下句'), findsOneWidget);
           await tester.tap(find.text('打完跳下句'));
           await tester.pump();

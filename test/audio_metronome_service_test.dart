@@ -57,7 +57,28 @@ void main() {
           audioHarness.releaseModeFor(cueId),
           ReleaseMode.stop.toString(),
         );
+        final ctxIdx = audioHarness.calls.indexWhere(
+          (c) => c.playerId == cueId && c.method == 'setAudioContext',
+        );
+        final srcIdx = audioHarness.calls.indexWhere(
+          (c) => c.playerId == cueId && c.method == 'setSourceUrl',
+        );
+        expect(ctxIdx, greaterThanOrEqualTo(0));
+        expect(ctxIdx, lessThan(srcIdx));
+        expect(
+          audioHarness.calls[ctxIdx].arguments['audioFocus'],
+          AndroidAudioFocus.none.value,
+        );
       }
+      final musicCtxCall = audioHarness.calls.firstWhere(
+        (c) =>
+            c.playerId.startsWith('callbook_music_') &&
+            c.method == 'setAudioContext',
+      );
+      expect(
+        musicCtxCall.arguments['audioFocus'],
+        AndroidAudioFocus.gain.value,
+      );
 
       // No BytesSource used on SoundPool, and cues are already loaded before first trigger.
       expect(audioHarness.calls.where((c) => c.method == 'setSourceBytes'), isEmpty);

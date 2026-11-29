@@ -15,6 +15,7 @@ import 'theme/app_motion.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/beat_dots_indicator.dart';
 import 'widgets/call_badge_pill.dart';
+import 'widgets/callbook_glyphs.dart';
 import 'widgets/continuous_auto_scroller.dart';
 import 'widgets/ruby_lyric_text.dart';
 import 'widgets/scalloped_orb_button.dart';
@@ -990,14 +991,25 @@ class _PracticeLineCard extends StatelessWidget {
                           color: scheme.tertiary,
                           shape: AppShape.full,
                         ),
-                        child: Text(
-                          '',
-                          softWrap: false,
-                          maxLines: 1,
-                          overflow: TextOverflow.visible,
-                          style: AppTextStyle.caption1
-                              .of(context, emphasized: true)
-                              .copyWith(color: scheme.onTertiary),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GlyphIcon(
+                              CallbookGlyphs.updraftArrow,
+                              size: 13,
+                              color: scheme.onTertiary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '上升气流',
+                              softWrap: false,
+                              maxLines: 1,
+                              overflow: TextOverflow.visible,
+                              style: AppTextStyle.caption1
+                                  .of(context, emphasized: true)
+                                  .copyWith(color: scheme.onTertiary),
+                            ),
+                          ],
                         ),
                       ),
                   ],

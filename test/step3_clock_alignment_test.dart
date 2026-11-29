@@ -498,6 +498,15 @@ void main() {
           await tester.pump();
           expect(tester.takeException(), isNull);
 
+          // On mobile (<600px), secondary cards (including BPM Tap card) start collapsed.
+          final toolsToggle = find.byKey(
+            const ValueKey('mobile-tools-toggle-card'),
+          );
+          expect(toolsToggle, findsOneWidget);
+          await tester.ensureVisible(toolsToggle);
+          await tester.tap(toolsToggle);
+          await tester.pump();
+
           final initialBpm = controller.project.meta.bpm;
           // Tap 4 times at 400ms (150 BPM) -> candidate appears, BPM not overwritten yet.
           for (var i = 0; i < 4; i++) {

@@ -208,6 +208,13 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 280));
 
+        // Mobile quick-tag tray starts collapsed by default to maximize lyric viewport.
+        expect(find.text('速标栏'), findsOneWidget);
+        expect(find.text('打完跳下句'), findsNothing);
+
+        // Expand tray and verify dark + light theme rendering cleanly.
+        await tester.tap(find.text('速标栏'));
+        await tester.pumpAndSettle();
         expect(find.text('打完跳下句'), findsOneWidget);
         expect(find.text('收起速标'), findsOneWidget);
         expect(captured, isEmpty);

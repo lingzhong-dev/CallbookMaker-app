@@ -382,9 +382,7 @@ void main() {
         expect(undoBtnFinder, findsOneWidget);
         expect(controller.canUndo, isFalse);
 
-        // Collapse quick-tag tray.
-        await tester.tap(find.text('收起速标'));
-        await tester.pumpAndSettle();
+        // Quick-tag tray starts collapsed by default on mobile; persistent Undo is visible.
         expect(find.text('速标栏'), findsOneWidget);
         expect(undoBtnFinder, findsOneWidget);
 

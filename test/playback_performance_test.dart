@@ -233,6 +233,10 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
+        // Mobile quick-tag tray defaults to collapsed; open it before asserting its live clock.
+        await tester.tap(find.text('速标栏'));
+        await tester.pumpAndSettle();
+
         await controller.togglePlay();
         clock.advanceMs(500);
         await tester.pump(const Duration(milliseconds: 500));

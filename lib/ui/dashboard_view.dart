@@ -41,6 +41,7 @@ class _DashboardViewState extends State<DashboardView> {
   final GlobalKey<TimelineEditorWidgetState> _compactTimelineKey =
       GlobalKey<TimelineEditorWidgetState>();
   bool _isTwoColumnLayout = false;
+  bool _mobileToolsExpanded = false;
 
   GlobalKey<TimelineEditorWidgetState> get _activeTimelineKey =>
       _isTwoColumnLayout ? _desktopTimelineKey : _compactTimelineKey;
@@ -468,7 +469,10 @@ class _DashboardViewState extends State<DashboardView> {
             ),
           );
         } else {
-          final leftColumn = _buildLeftControlColumn(context, c, scheme);
+          final isMobile = constraints.maxWidth < 600;
+          final leftColumn = isMobile
+              ? _buildMobileControlColumn(context, c, scheme)
+              : _buildLeftControlColumn(context, c, scheme);
           final timeline = TimelineEditorWidget(
             key: _compactTimelineKey,
             controller: c,
@@ -644,6 +648,89 @@ class _DashboardViewState extends State<DashboardView> {
                   ],
                 );
               },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileControlColumn(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeroCard(context, c, scheme),
+        const SizedBox(height: 12),
+        _buildMobileToolsToggleCard(context, c, scheme),
+        if (_mobileToolsExpanded) ...[
+          const SizedBox(height: 12),
+          _buildLeftSecondaryColumn(context, c, scheme),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildMobileToolsToggleCard(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    return Semantics(
+      button: true,
+      toggled: _mobileToolsExpanded,
+      label: _mobileToolsExpanded
+          ? '收起歌曲信息与工具面板'
+          : '展开歌曲信息与工具面板',
+      child: Card(
+        key: const ValueKey('mobile-tools-toggle-card'),
+        radius: AppTokens.radiusCard,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        onPressed: () {
+          setState(() => _mobileToolsExpanded = !_mobileToolsExpanded);
+        },
+        child: ListenableBuilder(
+          listenable: c.projectListenable,
+          builder: (context, _) {
+            final bpm = c.project.meta.bpm;
+            return Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '歌曲信息与工具',
+                        style: AppTextStyle.subheadline
+                            .of(context, emphasized: true)
+                            .copyWith(color: scheme.onSurface),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '制作人员 · 音频设置 · BPM $bpm · 音源与导出',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.caption1.of(context).copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                TonalChip(
+                  label: _mobileToolsExpanded ? '收起' : '展开',
+                  color: _mobileToolsExpanded
+                      ? scheme.primaryContainer
+                      : scheme.surfaceContainerHigh,
+                  foregroundColor: _mobileToolsExpanded
+                      ? scheme.onPrimaryContainer
+                      : scheme.onSurface,
+                ),
+              ],
             );
           },
         ),

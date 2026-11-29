@@ -720,6 +720,7 @@ class _CallbookSheet extends StatelessWidget {
             final wideSheet = forExport || constraints.maxWidth >= 560;
 
             final titleAndEditor = Column(
+              key: const ValueKey('export-title-column'),
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -754,6 +755,7 @@ class _CallbookSheet extends StatelessWidget {
             );
 
             final editorNoteBox = Container(
+              key: const ValueKey('export-editor-note-box'),
               padding: const EdgeInsets.symmetric(
                 horizontal: 12,
                 vertical: 10,
@@ -791,71 +793,60 @@ class _CallbookSheet extends StatelessWidget {
             );
 
             final supportColorSwatch = extractSupportColor(meta.supportColor);
-            final creditsBox = Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
+            final creditsBox = Wrap(
+              key: const ValueKey('export-credits-wrap'),
+              spacing: 6,
+              runSpacing: 6,
+              alignment: wideSheet ? WrapAlignment.end : WrapAlignment.start,
+              runAlignment: WrapAlignment.start,
               children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    _CreditTagPill(
-                      role: '作曲',
-                      value: _formatCreditValue(meta.composer),
-                      fontFamily: fontFamily,
-                    ),
-                    _CreditTagPill(
-                      role: '作词',
-                      value: _formatCreditValue(meta.lyricist),
-                      fontFamily: fontFamily,
-                    ),
-                    _CreditTagPill(
-                      role: '编曲',
-                      value: _formatCreditValue(meta.arranger),
-                      fontFamily: fontFamily,
-                    ),
-                    _CreditTagPill(
-                      role: '混音',
-                      value: _formatCreditValue(meta.mixer),
-                      fontFamily: fontFamily,
-                    ),
-                  ],
+                _CreditTagPill(
+                  role: '作曲',
+                  value: _formatCreditValue(meta.composer),
+                  fontFamily: fontFamily,
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    _CreditTagPill(
-                      role: '演唱',
-                      value: _formatCreditValue(
-                        meta.vocalist,
-                        fallback: meta.artist,
-                      ),
-                      background: const Color(0xFF0F172A),
-                      roleColor: const Color(0xFFCBD5E1),
-                      valueColor: const Color(0xFFFFFFFF),
-                      fontFamily: fontFamily,
-                    ),
-                    _CreditTagPill(
-                      role: '应援色',
-                      value: _formatCreditValue(meta.supportColor),
-                      swatchColor: supportColorSwatch,
-                      fontFamily: fontFamily,
-                    ),
-                    if (meta.showTuner)
-                      _CreditTagPill(
-                        role: '调教',
-                        value: _formatCreditValue(meta.tuner),
-                        background: const Color(0xFFEEF2FF),
-                        borderColor: const Color(0xFFC7D2FE),
-                        roleColor: const Color(0xFF6366F1),
-                        valueColor: const Color(0xFF3730A3),
-                        fontFamily: fontFamily,
-                      ),
-                  ],
+                _CreditTagPill(
+                  role: '作词',
+                  value: _formatCreditValue(meta.lyricist),
+                  fontFamily: fontFamily,
                 ),
+                _CreditTagPill(
+                  role: '编曲',
+                  value: _formatCreditValue(meta.arranger),
+                  fontFamily: fontFamily,
+                ),
+                _CreditTagPill(
+                  role: '混音',
+                  value: _formatCreditValue(meta.mixer),
+                  fontFamily: fontFamily,
+                ),
+                _CreditTagPill(
+                  role: '演唱',
+                  value: _formatCreditValue(
+                    meta.vocalist,
+                    fallback: meta.artist,
+                  ),
+                  background: const Color(0xFF0F172A),
+                  roleColor: const Color(0xFFCBD5E1),
+                  valueColor: const Color(0xFFFFFFFF),
+                  fontFamily: fontFamily,
+                ),
+                _CreditTagPill(
+                  role: '应援色',
+                  value: _formatCreditValue(meta.supportColor),
+                  swatchColor: supportColorSwatch,
+                  fontFamily: fontFamily,
+                ),
+                if (meta.showTuner)
+                  _CreditTagPill(
+                    role: '调教',
+                    value: _formatCreditValue(meta.tuner),
+                    background: const Color(0xFFEEF2FF),
+                    borderColor: const Color(0xFFC7D2FE),
+                    roleColor: const Color(0xFF6366F1),
+                    valueColor: const Color(0xFF3730A3),
+                    fontFamily: fontFamily,
+                  ),
               ],
             );
 
@@ -891,22 +882,28 @@ class _CallbookSheet extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 5, child: titleAndEditor),
-                      const SizedBox(width: 12),
-                      Expanded(flex: 4, child: editorNoteBox),
-                      const SizedBox(width: 12),
-                      creditsBox,
+                      Expanded(
+                        flex: _kExportHeaderLeftFlex,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            titleAndEditor,
+                            const SizedBox(height: 10),
+                            editorNoteBox,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: _kExportHeaderGap),
+                      Expanded(
+                        flex: _kExportHeaderRightFlex,
+                        child: creditsBox,
+                      ),
                     ],
                   )
                 else ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: titleAndEditor),
-                      const SizedBox(width: 10),
-                      creditsBox,
-                    ],
-                  ),
+                  titleAndEditor,
+                  const SizedBox(height: 10),
+                  creditsBox,
                   const SizedBox(height: 10),
                   editorNoteBox,
                 ],
@@ -924,6 +921,8 @@ class _CallbookSheet extends StatelessWidget {
                       foreground: const Color(0xFF000000),
                       fontFamily: fontFamily,
                     ),
+                    if (lines.any((l) => l.tailUpdraft))
+                      _TailUpdraftExportPill(fontFamily: fontFamily),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -1387,7 +1386,6 @@ class _ExportPill extends StatelessWidget {
     required this.label,
     required this.background,
     required this.foreground,
-    this.borderColor,
     this.fontFamily,
     this.fontSize = 11,
     this.padding = const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -1396,7 +1394,6 @@ class _ExportPill extends StatelessWidget {
   final String label;
   final Color background;
   final Color foreground;
-  final Color? borderColor;
   final String? fontFamily;
   final double fontSize;
   final EdgeInsets padding;
@@ -1409,9 +1406,6 @@ class _ExportPill extends StatelessWidget {
         color: background,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(999),
-          side: borderColor != null
-              ? BorderSide(color: borderColor!)
-              : BorderSide.none,
         ),
       ),
       child: Text(
@@ -1438,14 +1432,38 @@ class _TailUpdraftExportPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _ExportPill(
-      label: '',
-      background: const Color(0xFFE0F2FE),
-      foreground: const Color(0xFF0369A1),
-      borderColor: const Color(0xFF38BDF8),
-      fontFamily: fontFamily,
-      fontSize: 11,
+    const foreground = Color(0xFF0369A1);
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0F2FE),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: const Color(0xFF38BDF8)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const GlyphIcon(
+            CallbookGlyphs.updraftArrow,
+            size: 11.5,
+            color: foreground,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            '上升气流',
+            softWrap: false,
+            maxLines: 1,
+            overflow: TextOverflow.visible,
+            style: TextStyle(
+              fontFamily: fontFamily,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: foreground,
+              height: 1.15,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1603,6 +1621,10 @@ double _measureUniformCallColumnWidth(
   return widest.clamp(minWidth, maxWidth).ceilToDouble();
 }
 
+const int _kExportHeaderLeftFlex = 11;
+const int _kExportHeaderRightFlex = 9;
+const double _kExportHeaderGap = 16.0;
+
 double _measureUnconstrainedExportWidth({
   required CallbookController controller,
   required List<LyricLine> lines,
@@ -1610,6 +1632,22 @@ double _measureUnconstrainedExportWidth({
   required double callColWidth,
   String? fontFamily,
 }) {
+  final meta = controller.project.meta;
+  final displayTitle = meta.title.trim().isEmpty
+      ? '未命名 Call 本'
+      : meta.title.trim();
+  final displayArtist = meta.artist.trim().isEmpty
+      ? 'Unknown Artist'
+      : meta.artist.trim();
+  final titleStyle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 20,
+    fontWeight: FontWeight.w800,
+  );
+  final artistStyle = TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+  );
   final lyricBaseStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 16,
@@ -1646,7 +1684,22 @@ double _measureUnconstrainedExportWidth({
   );
   final transStyle = TextStyle(fontFamily: fontFamily, fontSize: 13);
 
-  final updraftPillWidth = 18.0 + _measureTextWidth('', pillStyle) + 2.0;
+  final updraftPillWidth =
+      18.0 + 16.0 + _measureTextWidth('上升气流', pillStyle) + 2.0;
+
+  final headerTitleWidth = math.max(
+    _measureTextWidth(displayTitle, titleStyle),
+    _measureTextWidth(displayArtist, artistStyle),
+  );
+  final desiredLeftColWidth = math.min(
+    520.0,
+    math.max(320.0, headerTitleWidth + 16.0),
+  );
+  const leftColFraction =
+      _kExportHeaderLeftFlex /
+      (_kExportHeaderLeftFlex + _kExportHeaderRightFlex);
+  final minHeaderWidth =
+      44.0 + (desiredLeftColWidth / leftColFraction) + _kExportHeaderGap;
 
   var maxRightContentWidth = 0.0;
   for (final line in lines) {
@@ -1722,7 +1775,10 @@ double _measureUnconstrainedExportWidth({
   // Outer card horizontal padding (22 * 2) + row inner horizontal padding (12 * 2)
   // + Call column + gap (12) + right content + safety margin (40).
   return math
-      .max(760.0, 44.0 + 24.0 + callColWidth + 12.0 + maxRightContentWidth + 40.0)
+      .max(
+        math.max(760.0, minHeaderWidth),
+        44.0 + 24.0 + callColWidth + 12.0 + maxRightContentWidth + 40.0,
+      )
       .ceilToDouble();
 }
 

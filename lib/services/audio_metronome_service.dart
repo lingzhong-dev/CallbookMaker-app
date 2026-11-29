@@ -219,6 +219,24 @@ class AudioMetronomeService {
   static int _nextInstanceId = 0;
   static final Set<String> _verifiedCueFiles = <String>{};
 
+  static final AudioContext _androidMusicAudioContext = AudioContext(
+    android: const AudioContextAndroid(
+      audioFocus: AndroidAudioFocus.gain,
+      contentType: AndroidContentType.music,
+      usageType: AndroidUsageType.media,
+    ),
+  );
+
+  // Cue ticks must never request Android AudioFocus, otherwise AudioManager
+  // delivers AUDIOFOCUS_LOSS to the music player and immediately pauses playback.
+  static final AudioContext _androidCueAudioContext = AudioContext(
+    android: const AudioContextAndroid(
+      audioFocus: AndroidAudioFocus.none,
+      contentType: AndroidContentType.sonification,
+      usageType: AndroidUsageType.media,
+    ),
+  );
+
   final int _instanceId = ++_nextInstanceId;
   int _musicPlayerSeq = 0;
 
@@ -380,6 +398,9 @@ class AudioMetronomeService {
     }
     _configuredMusicPlayer = player;
     final future = () async {
+      if (AppPlatform.isAndroid || _useSoundPoolCues) {
+        await player.setAudioContext(_androidMusicAudioContext);
+      }
       await player.setPlayerMode(PlayerMode.mediaPlayer);
       await player.setReleaseMode(ReleaseMode.stop);
     }();
@@ -560,6 +581,9 @@ class AudioMetronomeService {
     if (_disposed || player == null) return false;
     try {
       player.positionUpdater = null;
+      if (AppPlatform.isAndroid || _useSoundPoolCues) {
+        await player.setAudioContext(_androidCueAudioContext);
+      }
       await player.setPlayerMode(
         _useSoundPoolCues ? PlayerMode.lowLatency : PlayerMode.mediaPlayer,
       );

@@ -1047,6 +1047,9 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
       ),
     );
 
+    final isMobileViewport = MediaQuery.sizeOf(context).width < 600;
+    final cardGap = isMobileViewport ? 12.0 : 8.0;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final useIndependentScroll =
@@ -1079,7 +1082,7 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
                         bottom: BottomInsetScope.of(context) + 72,
                       ),
                       itemCount: _displayedItems.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      separatorBuilder: (_, _) => SizedBox(height: cardGap),
                       itemBuilder: (context, idx) =>
                           _buildTimelineItem(context, idx, presetMap),
                     ),
@@ -1093,7 +1096,7 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             toolbarCard,
-            const SizedBox(height: 10),
+            SizedBox(height: isMobileViewport ? 12 : 10),
             if (_displayedItems.isEmpty)
               emptyCard
             else
@@ -1101,7 +1104,7 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var idx = 0; idx < _displayedItems.length; idx++) ...[
-                    if (idx > 0) const SizedBox(height: 8),
+                    if (idx > 0) SizedBox(height: cardGap),
                     _buildTimelineItem(context, idx, presetMap),
                   ],
                 ],
@@ -1322,6 +1325,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
     final isUpcoming = _isUpcoming && !isPlaying;
 
     final scheme = context.colorScheme;
+    final isMobile = MediaQuery.sizeOf(context).width < 600;
     final highlighted = isPlaying || isSelected || isUpcoming;
     final isSection = line.kind.isSection;
     final sectionAccent = _sectionAccentColor(scheme, line.kind);
@@ -1329,14 +1333,47 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
         ? line.customShout.trim()
         : getUnalignedCustomShout(line);
 
+    Widget buildActionChip({
+      required String label,
+      required Color color,
+      required Color foregroundColor,
+      required VoidCallback onPressed,
+    }) {
+      if (!isMobile) {
+        return TonalChip(
+          label: label,
+          color: color,
+          foregroundColor: foregroundColor,
+          onPressed: onPressed,
+        );
+      }
+      return PressSurface(
+        fill: color,
+        shape: AppShape.sm,
+        foreground: foregroundColor,
+        inkColor: foregroundColor,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        onPressed: onPressed,
+        child: Text(
+          label,
+          softWrap: false,
+          maxLines: 1,
+          overflow: TextOverflow.visible,
+          style: AppTextStyle.caption1
+              .of(context, emphasized: true)
+              .copyWith(color: foregroundColor, height: 1.15),
+        ),
+      );
+    }
+
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         LayoutBuilder(
           builder: (context, headerConstraints) {
             final metaChips = Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: isMobile ? 8 : 6,
+              runSpacing: isMobile ? 8 : 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 TonalChip(
@@ -1386,12 +1423,103 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                   ),
               ],
             );
-            final actionChips = Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: WrapAlignment.end,
-              children: [
+
+            final List<Widget> actionChildren;
+            if (isMobile) {
+              final overflowItems = <PopupMenuItem>[
+                if (widget.canMergeNext)
+                  PopupMenuItem(
+                    label: '合并下句',
+                    onPressed: () => c.mergeWithNextLine(line.id),
+                  ),
+                if (widget.canSplit || widget.canSplitSection)
+                  PopupMenuItem(
+                    label: '拆分',
+                    glyph: CallbookGlyphs.split,
+                    onPressed: widget.canSplitSection
+                        ? widget.onSplitSection
+                        : widget.onSplitLine,
+                  ),
+                if (line.kind != LyricLineKind.outro)
+                  PopupMenuItem(
+                    label: '+间奏',
+                    onPressed: widget.onAddSectionAfter,
+                  ),
+                PopupMenuItem(
+                  label: '删除此行',
+                  glyph: CallbookGlyphs.trash,
+                  danger: true,
+                  section: const PopupMenuSection(),
+                  onPressed: () => c.deleteLine(line.id),
+                ),
+              ];
+              actionChildren = [
+                _TailUpdraftToggleChip(
+                  enabled: line.tailUpdraft,
+                  compact: false,
+                  shortLabel: true,
+                  onTap: () {
+                    final enabled = c.toggleTailUpdraft(line.id);
+                    if (enabled && c.autoAdvanceOnTag) {
+                      c.stepActiveLine(1);
+                    }
+                  },
+                ),
+                buildActionChip(
+                  label: gtAlert != null ? c.siteText('取消 GT') : 'GT',
+                  color: gtAlert != null
+                      ? scheme.warning
+                      : scheme.warningContainer,
+                  foregroundColor: gtAlert != null
+                      ? const Color(0xFF000000)
+                      : scheme.onWarningContainer,
+                  onPressed: () => c.toggleLineGtAlert(lineId: line.id),
+                ),
+                buildActionChip(
+                  label: '校时',
+                  color: scheme.surfaceContainerHigh,
+                  foregroundColor: scheme.onSurface,
+                  onPressed: () => c.snapLineToCurrentTime(line.id),
+                ),
+                buildActionChip(
+                  label: '编辑',
+                  color: scheme.surfaceContainerHigh,
+                  foregroundColor: scheme.onSurface,
+                  onPressed: widget.onEditLine,
+                ),
+                PopupAnchor(
+                  placement: PopupPlacement.overAnchorEnd,
+                  targetBuilder: (open) => Semantics(
+                    container: true,
+                    excludeSemantics: true,
+                    button: true,
+                    label: '更多操作',
+                    child: Tooltip(
+                      message: '更多操作',
+                      child: PressSurface(
+                        key: ValueKey('line-more-actions-${line.id}'),
+                        fill: scheme.surfaceContainerHigh,
+                        shape: AppShape.sm,
+                        foreground: scheme.onSurface,
+                        inkColor: scheme.onSurface,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 6,
+                        ),
+                        onPressed: open,
+                        child: GlyphIcon(
+                          CallbookGlyphs.moreHoriz,
+                          size: 16,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ),
+                  popupBuilder: (context) => PopupMenu(items: overflowItems),
+                ),
+              ];
+            } else {
+              actionChildren = [
                 _TailUpdraftToggleChip(
                   enabled: line.tailUpdraft,
                   compact: true,
@@ -1402,7 +1530,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                     }
                   },
                 ),
-                TonalChip(
+                buildActionChip(
                   label: gtAlert != null ? c.siteText('取消 GT') : 'GT',
                   color: gtAlert != null
                       ? scheme.warning
@@ -1412,21 +1540,21 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                       : scheme.onWarningContainer,
                   onPressed: () => c.toggleLineGtAlert(lineId: line.id),
                 ),
-                TonalChip(
+                buildActionChip(
                   label: '校时',
                   color: scheme.surfaceContainerHigh,
                   foregroundColor: scheme.onSurface,
                   onPressed: () => c.snapLineToCurrentTime(line.id),
                 ),
                 if (widget.canMergeNext)
-                  TonalChip(
+                  buildActionChip(
                     label: '合并下句',
                     color: scheme.surfaceContainerHigh,
                     foregroundColor: scheme.onSurface,
                     onPressed: () => c.mergeWithNextLine(line.id),
                   ),
                 if (isSelected && (widget.canSplit || widget.canSplitSection))
-                  TonalChip(
+                  buildActionChip(
                     label: '拆分',
                     color: scheme.primaryContainer,
                     foregroundColor: scheme.onPrimaryContainer,
@@ -1435,13 +1563,13 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                         : widget.onSplitLine,
                   ),
                 if (isSelected && line.kind != LyricLineKind.outro)
-                  TonalChip(
+                  buildActionChip(
                     label: '+间奏',
                     color: scheme.primaryContainer,
                     foregroundColor: scheme.onPrimaryContainer,
                     onPressed: widget.onAddSectionAfter,
                   ),
-                TonalChip(
+                buildActionChip(
                   label: '编辑',
                   color: scheme.surfaceContainerHigh,
                   foregroundColor: scheme.onSurface,
@@ -1468,14 +1596,22 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                     ),
                   ),
                 ),
-              ],
+              ];
+            }
+
+            final actionChips = Wrap(
+              spacing: isMobile ? 8 : 6,
+              runSpacing: isMobile ? 8 : 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: isMobile ? WrapAlignment.start : WrapAlignment.end,
+              children: actionChildren,
             );
             if (headerConstraints.maxWidth < 560) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   metaChips,
-                  const SizedBox(height: 6),
+                  SizedBox(height: isMobile ? 10 : 6),
                   actionChips,
                 ],
               );
@@ -1501,10 +1637,10 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
           },
         ),
         if (_displayedTags.isNotEmpty || unalignedShout.isNotEmpty || isSelected) ...[
-          const SizedBox(height: 8),
+          SizedBox(height: isMobile ? 10 : 8),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: isMobile ? 8 : 6,
+            runSpacing: isMobile ? 8 : 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final tag in _displayedTags)
@@ -1549,7 +1685,9 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
                 ),
               if (line.calls.isEmpty && isSelected)
                 Text(
-                  '轻触下方胶囊直接添加 Call 法',
+                  isMobile
+                      ? '使用底部「速标栏」添加 Call 法'
+                      : '轻触下方胶囊直接添加 Call 法',
                   style: AppTextStyle.caption2.of(context).copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -1557,7 +1695,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
             ],
           ),
         ],
-        const SizedBox(height: 8),
+        SizedBox(height: isMobile ? 10 : 8),
         Builder(
           builder: (context) {
             final inlineRomaji = !isSection &&
@@ -1628,85 +1766,87 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
           ),
         ],
         if (isSelected) ...[
-          const SizedBox(height: 10),
+          SizedBox(height: isMobile ? 12 : 10),
           Container(
             height: 1,
             color: scheme.outlineVariant.withValues(alpha: 0.45),
           ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Call 法速选',
-                style: AppTextStyle.caption1
-                    .of(context, emphasized: true)
-                    .copyWith(color: scheme.primary),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  '轻触胶囊添加 / 取消',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: AppTextStyle.caption2
-                      .of(context)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            height: 32,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+          if (!isMobile) ...[
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                for (final preset in c.allPresets) ...[
-                  CallBadgePill(
-                    preset: preset,
-                    selected: line.calls.any((t) => t.presetId == preset.id),
-                    compact: true,
-                    showShortcut: false,
-                    enableSparkle: true,
-                    onTap: () => triggerCallPresetWithUi(
-                      context: context,
-                      controller: c,
-                      presetId: preset.id,
-                      lineId: line.id,
-                    ),
-                    menuItems: preset.builtIn
-                        ? null
-                        : buildCustomPresetMenuItems(
-                            context,
-                            controller: c,
-                            preset: preset,
-                          ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                _TailUpdraftToggleChip(
-                  enabled: line.tailUpdraft,
-                  compact: true,
-                  onTap: () {
-                    final enabled = c.toggleTailUpdraft(line.id);
-                    if (enabled && c.autoAdvanceOnTag) {
-                      c.stepActiveLine(1);
-                    }
-                  },
+                Text(
+                  'Call 法速选',
+                  style: AppTextStyle.caption1
+                      .of(context, emphasized: true)
+                      .copyWith(color: scheme.primary),
                 ),
-                const SizedBox(width: 6),
-                TonalChip(
-                  label: '+ 自定义',
-                  color: scheme.surfaceContainerHigh,
-                  foregroundColor: scheme.onSurfaceVariant,
-                  onPressed: widget.onCreatePreset,
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '轻触胶囊添加 / 取消',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 10),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 32,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final preset in c.allPresets) ...[
+                    CallBadgePill(
+                      preset: preset,
+                      selected: line.calls.any((t) => t.presetId == preset.id),
+                      compact: true,
+                      showShortcut: false,
+                      enableSparkle: true,
+                      onTap: () => triggerCallPresetWithUi(
+                        context: context,
+                        controller: c,
+                        presetId: preset.id,
+                        lineId: line.id,
+                      ),
+                      menuItems: preset.builtIn
+                          ? null
+                          : buildCustomPresetMenuItems(
+                              context,
+                              controller: c,
+                              preset: preset,
+                            ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  _TailUpdraftToggleChip(
+                    enabled: line.tailUpdraft,
+                    compact: true,
+                    onTap: () {
+                      final enabled = c.toggleTailUpdraft(line.id);
+                      if (enabled && c.autoAdvanceOnTag) {
+                        c.stepActiveLine(1);
+                      }
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  TonalChip(
+                    label: '+ 自定义',
+                    color: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.onSurfaceVariant,
+                    onPressed: widget.onCreatePreset,
+                  ),
+                ],
+              ),
+            ),
+          ],
+          SizedBox(height: isMobile ? 12 : 10),
           _InlineCustomShoutField(
             key: ValueKey('custom-shout-${line.id}'),
             initialValue: line.customShout,
@@ -1716,7 +1856,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
             ),
           ),
           if (!isSection && line.text.original.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: isMobile ? 10 : 8),
             _InlineAlignedCallsBar(
               line: line,
               controller: c,
@@ -1768,6 +1908,8 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
       );
     }
 
+    final cardPadding = EdgeInsets.all(isMobile ? 16 : 14);
+
     if (gtAlert != null) {
       return wrapGtFlash(
         Semantics(
@@ -1787,7 +1929,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
               color: scheme.warning,
               width: highlighted ? 1.8 : 1.4,
             ),
-            padding: const EdgeInsets.all(14),
+            padding: cardPadding,
             tapTarget: AppTokens.minTapTargetSize,
             selected: highlighted,
             onPressed: _handleCardTap,
@@ -1801,7 +1943,7 @@ class _ReactiveTimelineLineCardState extends State<_ReactiveTimelineLineCard>
       Card(
         isSelected: highlighted,
         radius: AppTokens.radiusSection,
-        padding: const EdgeInsets.all(14),
+        padding: cardPadding,
         shape: RoundedSuperellipseBorder(
           borderRadius: AppTokens.radiusSectionBorder,
           side: highlighted
@@ -2317,17 +2459,22 @@ class _TailUpdraftToggleChip extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.compact = false,
+    this.shortLabel = false,
   });
 
   final bool enabled;
   final VoidCallback? onTap;
   final bool compact;
+  final bool shortLabel;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final bg = enabled ? scheme.tertiary : scheme.surfaceContainerHigh;
     final fg = enabled ? scheme.onTertiary : scheme.onSurface;
+    final labelText = shortLabel
+        ? (enabled ? '✓ 上升气流' : '+ 上升气流')
+        : (enabled ? '✓ 尾句上升气流' : '+ 尾句上升气流');
     return Semantics(
       button: true,
       selected: enabled,
@@ -2348,7 +2495,7 @@ class _TailUpdraftToggleChip extends StatelessWidget {
           ),
           onPressed: onTap,
           child: Text(
-            enabled ? '✓ 尾句上升气流' : '+ 尾句上升气流',
+            labelText,
             softWrap: false,
             maxLines: 1,
             overflow: TextOverflow.visible,
@@ -2374,17 +2521,28 @@ class _TailUpdraftTagBadge extends StatelessWidget {
         color: scheme.tertiaryContainer,
         shape: AppShape.full,
       ),
-      child: Text(
-        '',
-        softWrap: false,
-        maxLines: 1,
-        overflow: TextOverflow.visible,
-        style: AppTextStyle.caption2
-            .of(context, emphasized: true)
-            .copyWith(
-              color: scheme.onTertiaryContainer,
-              height: 1.15,
-            ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GlyphIcon(
+            CallbookGlyphs.updraftArrow,
+            size: 12,
+            color: scheme.onTertiaryContainer,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            '上升气流',
+            softWrap: false,
+            maxLines: 1,
+            overflow: TextOverflow.visible,
+            style: AppTextStyle.caption2
+                .of(context, emphasized: true)
+                .copyWith(
+                  color: scheme.onTertiaryContainer,
+                  height: 1.15,
+                ),
+          ),
+        ],
       ),
     );
   }

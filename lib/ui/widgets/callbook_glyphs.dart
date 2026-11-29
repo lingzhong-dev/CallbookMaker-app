@@ -189,6 +189,24 @@ abstract final class CallbookGlyphs {
     ], role: prism.GlyphRole.line),
   ]);
 
+  static const updraftArrow = prism.Glyph([
+    prism.GlyphPolyline([
+      prism.GlyphVertex(6.0, 18.0),
+      prism.GlyphVertex(18.0, 6.0),
+    ], role: prism.GlyphRole.line),
+    prism.GlyphPolyline([
+      prism.GlyphVertex(9.2, 6.0),
+      prism.GlyphVertex(18.0, 6.0, 0.4),
+      prism.GlyphVertex(18.0, 14.8),
+    ], role: prism.GlyphRole.line),
+  ]);
+
+  static const moreHoriz = prism.Glyph([
+    prism.GlyphCircle(6.0, 12.0, 1.6, solid: true),
+    prism.GlyphCircle(12.0, 12.0, 1.6, solid: true),
+    prism.GlyphCircle(18.0, 12.0, 1.6, solid: true),
+  ]);
+
   static const currentLine = prism.Glyph([
     prism.GlyphCircle(12.0, 12.0, 7.2),
     prism.GlyphCircle(12.0, 12.0, 2.2, role: prism.GlyphRole.detail, solid: true),

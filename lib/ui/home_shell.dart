@@ -33,7 +33,7 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
-  bool _mobileQuickTrayOpen = true;
+  bool _mobileQuickTrayOpen = false;
   int _lastBannerId = 0;
   String? _shownStartupUpdateTag;
   bool _isUpdateDialogOpen = false;
