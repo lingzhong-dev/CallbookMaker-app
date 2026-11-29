@@ -371,8 +371,11 @@ void main() {
         await tester.pumpWidget(LiveCallStudioApp(controller: controller));
         await tester.pump();
 
-        // Tab switch uses PageTransitionSwitcher
-        expect(find.byType(prism.PageTransitionSwitcher), findsOneWidget);
+        // Tab switch uses lazy keep-alive tab deck (Offstage + TickerMode) for jank-free switching
+        expect(
+          find.byKey(const ValueKey('home-shell-tab-deck')),
+          findsOneWidget,
+        );
 
         controller.setRoute(StudioRoute.archive);
         await tester.pump();

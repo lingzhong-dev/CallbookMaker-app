@@ -530,7 +530,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 260));
         expect(find.byType(ExportView), findsOneWidget);
         expect(find.text('可导出PNG长图和Excel来分享与整合'), findsOneWidget);
-        expect(find.text('共 ${controller.sortedLines.length} 句歌词'), findsOneWidget);
+        final footerStatsFinder = find.text(
+          '共 ${controller.sortedLines.length} 句歌词',
+        );
+        await tester.scrollUntilVisible(
+          footerStatsFinder,
+          400,
+          scrollable: find
+              .descendant(
+                of: find.byType(ExportView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(footerStatsFinder, findsOneWidget);
 
         controller.setRoute(StudioRoute.more);
         await tester.pump();

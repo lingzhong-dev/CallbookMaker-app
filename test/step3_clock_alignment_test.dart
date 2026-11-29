@@ -508,9 +508,22 @@ void main() {
           await tester.pump();
 
           final initialBpm = controller.project.meta.bpm;
+          Future<void> scrollCentered(Finder target) async {
+            await tester.scrollUntilVisible(
+              target,
+              200,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await Scrollable.ensureVisible(
+              tester.element(target),
+              alignment: 0.5,
+            );
+            await tester.pump();
+          }
+
           // Tap 4 times at 400ms (150 BPM) -> candidate appears, BPM not overwritten yet.
           for (var i = 0; i < 4; i++) {
-            await tester.ensureVisible(find.text('Tap'));
+            await scrollCentered(find.text('Tap'));
             await tester.tap(find.text('Tap'));
             await tester.pump();
             if (i < 3) {
@@ -530,7 +543,7 @@ void main() {
 
           // Re-tap 4 times at 400ms (150 BPM) and apply candidate.
           for (var i = 0; i < 4; i++) {
-            await tester.ensureVisible(find.text('Tap'));
+            await scrollCentered(find.text('Tap'));
             await tester.tap(find.text('Tap'));
             await tester.pump();
             if (i < 3) {
@@ -539,14 +552,23 @@ void main() {
           }
           expect(find.text('应用 BPM'), findsOneWidget);
 
-          await tester.ensureVisible(find.text('应用 BPM'));
+          await scrollCentered(find.text('应用 BPM'));
           await tester.tap(find.text('应用 BPM'));
           await tester.pump();
           expect(controller.project.meta.bpm, 150);
           expect(find.text('应用 BPM'), findsNothing);
 
           // Expand offset tools and exercise controls.
-          await tester.ensureVisible(find.textContaining('首拍 '));
+          await tester.scrollUntilVisible(
+            find.textContaining('首拍 '),
+            -200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await Scrollable.ensureVisible(
+            tester.element(find.textContaining('首拍 ')),
+            alignment: 0.5,
+          );
+          await tester.pump();
           await tester.tap(find.textContaining('首拍 '));
           await tester.pump();
           expect(find.text('设当前为第 1 拍'), findsOneWidget);
@@ -555,17 +577,17 @@ void main() {
           expect(find.text('+半拍'), findsOneWidget);
 
           await controller.seek(1234);
-          await tester.ensureVisible(find.text('设当前为第 1 拍'));
+          await scrollCentered(find.text('设当前为第 1 拍'));
           await tester.tap(find.text('设当前为第 1 拍'));
           await tester.pump();
           expect(controller.project.meta.offsetMs, 1234);
 
-          await tester.ensureVisible(find.text('+1'));
+          await scrollCentered(find.text('+1'));
           await tester.tap(find.text('+1'));
           await tester.pump();
           expect(controller.project.meta.offsetMs, 1235);
 
-          await tester.ensureVisible(find.text('−半拍'));
+          await scrollCentered(find.text('−半拍'));
           await tester.tap(find.text('−半拍'));
           await tester.pump();
           final expectedHalfBeat =
@@ -574,13 +596,14 @@ void main() {
 
           // Enable BPM lock and verify '-' button does not alter BPM.
           final lockedBpm = controller.project.meta.bpm;
-          await tester.ensureVisible(find.text('锁定 BPM 仅校准首拍'));
+          await scrollCentered(find.text('锁定 BPM 仅校准首拍'));
           await tester.tap(find.text('锁定 BPM 仅校准首拍'));
           await tester.pump();
           expect(controller.lockBpmCalibrateDownbeat, isTrue);
+          await scrollCentered(find.text('已锁定'));
           expect(find.text('已锁定'), findsOneWidget);
 
-          await tester.ensureVisible(find.text('−'));
+          await scrollCentered(find.text('−'));
           await tester.tap(find.text('−'));
           await tester.pump();
           expect(controller.project.meta.bpm, lockedBpm);

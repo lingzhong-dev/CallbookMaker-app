@@ -301,5 +301,95 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'mobile dock tab switch keeps visited tabs alive without rebuild and virtualizes 120-line timeline & export preview',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'live_call_studio_onboarding_v1': true,
+        });
+        final controller = await createTestCallbookController(
+          enableAudioOutput: false,
+        );
+        final lrcBuffer = StringBuffer();
+        for (var i = 0; i < 120; i++) {
+          final totalSec = i * 2;
+          final mm = (totalSec ~/ 60).toString().padLeft(2, '0');
+          final ss = (totalSec % 60).toString().padLeft(2, '0');
+          lrcBuffer.writeln('[$mm:$ss.00] 第${i + 1}句虚拟化性能测试歌词 #$i');
+        }
+        await controller.importLrcText(lrc: lrcBuffer.toString());
+        expect(controller.sortedLines.length, 120);
+
+        final captured = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = (d) => captured.add(d);
+
+        try {
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1.0;
+
+          await tester.pumpWidget(LiveCallStudioApp(controller: controller));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+
+          expect(captured, isEmpty);
+          expect(tester.takeException(), isNull);
+
+          // Mobile DashboardView uses CustomScrollView + SliverList virtualization (<30 of 120 mounted).
+          expect(find.byType(CustomScrollView), findsWidgets);
+          final mountedLyricCards = find
+              .textContaining('虚拟化性能测试歌词')
+              .evaluate()
+              .length;
+          expect(mountedLyricCards, greaterThan(0));
+          expect(mountedLyricCards, lessThan(35));
+
+          // ExportView is lazily mounted only after switching to the Export tab.
+          expect(
+            find.byType(ExportView, skipOffstage: false),
+            findsNothing,
+          );
+          final dashboardElementBefore = tester.element(
+            find.byType(TimelineEditorWidget),
+          );
+
+          // Switch to Export via dock label and verify virtualized preview.
+          await tester.tap(find.text('导出').first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+
+          expect(find.byType(ExportView), findsOneWidget);
+          final mountedExportRows = find
+              .textContaining('虚拟化性能测试歌词')
+              .evaluate()
+              .length;
+          expect(mountedExportRows, greaterThan(0));
+          expect(mountedExportRows, lessThan(35));
+
+          // Switch back to Dashboard -> same TimelineEditorWidget element is kept alive (no rebuild from scratch).
+          await tester.tap(find.text('主页').first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 120));
+
+          final dashboardElementAfter = tester.element(
+            find.byType(TimelineEditorWidget),
+          );
+          expect(identical(dashboardElementBefore, dashboardElementAfter), isTrue);
+          expect(
+            find.byType(ExportView, skipOffstage: false),
+            findsOneWidget,
+          );
+          expect(captured, isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          FlutterError.onError = prevOnError;
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        }
+      },
+    );
   });
 }

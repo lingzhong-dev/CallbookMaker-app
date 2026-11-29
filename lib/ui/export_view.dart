@@ -44,9 +44,39 @@ class ExportView extends StatefulWidget {
 }
 
 class _ExportViewState extends State<ExportView> {
-  final GlobalKey _sheetKey = GlobalKey();
   bool _exportingPng = false;
   bool _exportingXlsx = false;
+  List<LyricLine>? _cachedWidthLines;
+  Map<String, CallPreset>? _cachedWidthPresets;
+  String? _cachedWidthFont;
+  bool? _cachedWidthWide;
+  double _cachedCallColWidth = 116.0;
+
+  double _resolvePreviewCallColWidth(
+    List<LyricLine> lines,
+    Map<String, CallPreset> presetMap, {
+    required String? fontFamily,
+    required bool wide,
+  }) {
+    if (identical(_cachedWidthLines, lines) &&
+        identical(_cachedWidthPresets, presetMap) &&
+        _cachedWidthFont == fontFamily &&
+        _cachedWidthWide == wide) {
+      return _cachedCallColWidth;
+    }
+    _cachedWidthLines = lines;
+    _cachedWidthPresets = presetMap;
+    _cachedWidthFont = fontFamily;
+    _cachedWidthWide = wide;
+    _cachedCallColWidth = _measureUniformCallColumnWidth(
+      lines,
+      presetMap,
+      fontFamily: fontFamily,
+      minWidth: wide ? 116.0 : 88.0,
+      maxWidth: wide ? 220.0 : 128.0,
+    );
+    return _cachedCallColWidth;
+  }
 
   Future<void> _openExportedPath(String? path) async {
     if (path == null || path.trim().isEmpty) return;
@@ -490,193 +520,334 @@ class _ExportViewState extends State<ExportView> {
     final bottomInset = BottomInsetScope.of(context);
     final presetMap = c.presetMap;
     final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
+    final lines = c.sortedLines;
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, 20 + bottomInset),
+    final controlsCard = Card(
+      inert: true,
+      radius: AppTokens.radiusCard,
+      padding: const EdgeInsets.all(AppTokens.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
-            inert: true,
-            radius: AppTokens.radiusCard,
-            padding: const EdgeInsets.all(AppTokens.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final titleColumn = Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          c.siteText('导出当前Callbook'),
-                          style: AppTextStyle.headline
-                              .of(context, emphasized: true)
-                              .copyWith(color: scheme.onSurface),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '可导出PNG长图和Excel来分享与整合',
-                          style: AppTextStyle.caption1.of(context).copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    );
-                    final jsonActions = Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        TonalChip(
-                          label: '导出 JSON',
-                          color: scheme.surfaceContainerHigh,
-                          foregroundColor: scheme.onSurface,
-                          onPressed: _exportJsonFile,
-                        ),
-                        TonalChip(
-                          label: '导入工程',
-                          color: scheme.surfaceContainerHigh,
-                          foregroundColor: scheme.onSurface,
-                          onPressed: _importJsonFile,
-                        ),
-                      ],
-                    );
-                    if (constraints.maxWidth < 560) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          titleColumn,
-                          const SizedBox(height: 10),
-                          jsonActions,
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: titleColumn),
-                        const SizedBox(width: 12),
-                        jsonActions,
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: _exportingPng ? null : _exportCallbookPng,
-                      icon: const GlyphIcon(CallbookGlyphs.exportCard, size: 17),
-                      label: Text(_exportingPng ? '导出中...' : '生成 PNG 长图'),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final titleColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    c.siteText('导出当前Callbook'),
+                    style: AppTextStyle.headline
+                        .of(context, emphasized: true)
+                        .copyWith(color: scheme.onSurface),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '可导出PNG长图和Excel来分享与整合',
+                    style: AppTextStyle.caption1.of(context).copyWith(
+                      color: scheme.onSurfaceVariant,
                     ),
-                    TonalButton(
-                      size: TonalButtonSize.compact,
-                      label: _exportingXlsx ? '生成中...' : '导出 Excel (.xlsx)',
-                      onPressed: _exportingXlsx ? null : _exportXlsx,
-                    ),
-                    TonalButton(
-                      size: TonalButtonSize.compact,
-                      glyph: Glyphs.copy,
-                      label: '复制 Markdown',
-                      onPressed: _copyMarkdown,
-                    ),
-                    TonalButton(
-                      size: TonalButtonSize.compact,
-                      label: '分享文本',
-                      onPressed: _shareMarkdown,
-                    ),
-                  ],
-                ),
-                if (_exportingPng || _exportingXlsx) ...[
-                  const SizedBox(height: AppTokens.s12),
-                  const LinearProgressIndicator(),
+                  ),
                 ],
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+              );
+              final jsonActions = Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TonalChip(
+                    label: '导出 JSON',
+                    color: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.onSurface,
+                    onPressed: _exportJsonFile,
+                  ),
+                  TonalChip(
+                    label: '导入工程',
+                    color: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.onSurface,
+                    onPressed: _importJsonFile,
+                  ),
+                ],
+              );
+              if (constraints.maxWidth < 560) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '显示与导出层：',
-                      style: AppTextStyle.caption1.of(context).copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    _ExportLayerChip(
-                      label: '日语注音 (Furigana)',
-                      selected: c.displayLayers.showRuby,
-                      onPressed: () => c.updateDisplayLayers(
-                        showRuby: !c.displayLayers.showRuby,
-                      ),
-                    ),
-                    _ExportLayerChip(
-                      label: '罗马音 (Romaji)',
-                      selected: c.displayLayers.showRomaji,
-                      onPressed: () => c.updateDisplayLayers(
-                        showRomaji: !c.displayLayers.showRomaji,
-                      ),
-                    ),
-                    _ExportLayerChip(
-                      label: '中文翻译',
-                      selected: c.displayLayers.showTranslation,
-                      onPressed: () => c.updateDisplayLayers(
-                        showTranslation: !c.displayLayers.showTranslation,
-                      ),
-                    ),
+                    titleColumn,
+                    const SizedBox(height: 10),
+                    jsonActions,
                   ],
-                ),
-              ],
-            ),
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: titleColumn),
+                  const SizedBox(width: 12),
+                  jsonActions,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 14),
-          RepaintBoundary(
-            key: _sheetKey,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final callColWidth = _measureUniformCallColumnWidth(
-                  c.sortedLines,
-                  presetMap,
-                  fontFamily: fontFamily,
-                  minWidth: constraints.maxWidth >= 560 ? 116.0 : 88.0,
-                  maxWidth: constraints.maxWidth >= 560 ? 220.0 : 128.0,
-                );
-                return _CallbookSheet(
-                  controller: c,
-                  presetMap: presetMap,
-                  forExport: false,
-                  uniformCallColWidth: callColWidth,
-                );
-              },
-            ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _exportingPng ? null : _exportCallbookPng,
+                icon: const GlyphIcon(CallbookGlyphs.exportCard, size: 17),
+                label: Text(_exportingPng ? '导出中...' : '生成 PNG 长图'),
+              ),
+              TonalButton(
+                size: TonalButtonSize.compact,
+                label: _exportingXlsx ? '生成中...' : '导出 Excel (.xlsx)',
+                onPressed: _exportingXlsx ? null : _exportXlsx,
+              ),
+              TonalButton(
+                size: TonalButtonSize.compact,
+                glyph: Glyphs.copy,
+                label: '复制 Markdown',
+                onPressed: _copyMarkdown,
+              ),
+              TonalButton(
+                size: TonalButtonSize.compact,
+                label: '分享文本',
+                onPressed: _shareMarkdown,
+              ),
+            ],
+          ),
+          if (_exportingPng || _exportingXlsx) ...[
+            const SizedBox(height: AppTokens.s12),
+            const LinearProgressIndicator(),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '显示与导出层：',
+                style: AppTextStyle.caption1.of(context).copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              _ExportLayerChip(
+                label: '日语注音 (Furigana)',
+                selected: c.displayLayers.showRuby,
+                onPressed: () => c.updateDisplayLayers(
+                  showRuby: !c.displayLayers.showRuby,
+                ),
+              ),
+              _ExportLayerChip(
+                label: '罗马音 (Romaji)',
+                selected: c.displayLayers.showRomaji,
+                onPressed: () => c.updateDisplayLayers(
+                  showRomaji: !c.displayLayers.showRomaji,
+                ),
+              ),
+              _ExportLayerChip(
+                label: '中文翻译',
+                selected: c.displayLayers.showTranslation,
+                onPressed: () => c.updateDisplayLayers(
+                  showTranslation: !c.displayLayers.showTranslation,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
+
+    return LayoutBuilder(
+      builder: (context, viewportConstraints) {
+        final sheetContentWidth = math.max(
+          0.0,
+          viewportConstraints.maxWidth - 32.0,
+        );
+        final wideSheet = sheetContentWidth >= 560;
+        final callColWidth = _resolvePreviewCallColWidth(
+          lines,
+          presetMap,
+          fontFamily: fontFamily,
+          wide: wideSheet,
+        );
+
+        if (!viewportConstraints.hasBoundedHeight) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 20 + bottomInset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                controlsCard,
+                const SizedBox(height: 14),
+                _CallbookSheet(
+                  controller: c,
+                  presetMap: presetMap,
+                  forExport: false,
+                  uniformCallColWidth: callColWidth,
+                ),
+              ],
+            ),
+          );
+        }
+
+        const sheetBorderSide = BorderSide(color: Color(0xFFE2E8F0));
+        const topRadius = BorderRadius.vertical(top: Radius.circular(24));
+        const bottomRadius = BorderRadius.vertical(bottom: Radius.circular(24));
+        final sheetTextStyle = TextStyle(
+          fontFamily: fontFamily,
+          color: const Color(0xFF0F172A),
+        );
+
+        return CustomScrollView(
+          scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+          physics: const ClampingScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+              sliver: SliverToBoxAdapter(child: controlsCard),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(
+                child: DefaultTextStyle(
+                  style: sheetTextStyle,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFFFFF),
+                      borderRadius: topRadius,
+                      border: Border(
+                        top: sheetBorderSide,
+                        left: sheetBorderSide,
+                        right: sheetBorderSide,
+                      ),
+                    ),
+                    child: _CallbookSheetHeader(
+                      controller: c,
+                      lines: lines,
+                      wideSheet: wideSheet,
+                      fontFamily: fontFamily,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (lines.isEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverToBoxAdapter(
+                  child: DefaultTextStyle(
+                    style: sheetTextStyle,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 28,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFFFFFF),
+                        border: Border(
+                          left: sheetBorderSide,
+                          right: sheetBorderSide,
+                        ),
+                      ),
+                      child: const Center(
+                        child: Text(
+                          '暂无时间轴歌词内容',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList.builder(
+                  itemCount: lines.length,
+                  itemBuilder: (context, idx) {
+                    final line = lines[idx];
+                    return RepaintBoundary(
+                      child: DefaultTextStyle(
+                        style: sheetTextStyle,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 22),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFFFFFF),
+                            border: Border(
+                              left: sheetBorderSide,
+                              right: sheetBorderSide,
+                            ),
+                          ),
+                          child: _CallbookLineRow(
+                            line: line,
+                            gtAlert: c.getAlertForLine(line.id),
+                            presetMap: presetMap,
+                            displayLayers: c.displayLayers,
+                            callColWidth: callColWidth,
+                            forExport: false,
+                            fontFamily: fontFamily,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 20 + bottomInset),
+              sliver: SliverToBoxAdapter(
+                child: DefaultTextStyle(
+                  style: sheetTextStyle,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFFFFFFF),
+                      borderRadius: bottomRadius,
+                      border: Border(
+                        left: sheetBorderSide,
+                        right: sheetBorderSide,
+                        bottom: sheetBorderSide,
+                      ),
+                    ),
+                    child: _CallbookSheetFooter(
+                      lineCount: lines.length,
+                      wideSheet: wideSheet,
+                      forExport: false,
+                      fontFamily: fontFamily,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
-class _CallbookSheet extends StatelessWidget {
-  const _CallbookSheet({
+class _CallbookSheetHeader extends StatelessWidget {
+  const _CallbookSheetHeader({
     required this.controller,
-    required this.presetMap,
-    required this.forExport,
-    required this.uniformCallColWidth,
+    required this.lines,
+    required this.wideSheet,
+    required this.fontFamily,
   });
 
   final CallbookController controller;
-  final Map<String, CallPreset> presetMap;
-  final bool forExport;
-  final double uniformCallColWidth;
+  final List<LyricLine> lines;
+  final bool wideSheet;
+  final String? fontFamily;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final lines = c.sortedLines;
     final meta = c.project.meta;
-    final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
     final displayTitle = meta.title.trim().isEmpty
         ? '未命名 Call 本'
         : meta.title.trim();
@@ -701,6 +872,274 @@ class _CallbookSheet extends StatelessWidget {
         ? filteredPresets
         : c.allPresets;
 
+    final titleAndEditor = Column(
+      key: const ValueKey('export-title-column'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          displayTitle,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: Color(0xFF0F172A),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          displayArtist,
+          style: const TextStyle(
+            fontSize: 13,
+            color: Color(0xFF64748B),
+          ),
+        ),
+        const SizedBox(height: 6),
+        _ExportPill(
+          label: '编者：$editorDisplay',
+          background: const Color(0xFFF1F5F9),
+          foreground: const Color(0xFF334155),
+          fontFamily: fontFamily,
+          fontSize: 12,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 9,
+            vertical: 3,
+          ),
+        ),
+      ],
+    );
+
+    final editorNoteBox = Container(
+      key: const ValueKey('export-editor-note-box'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '编者语',
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.6,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            editorNoteDisplay,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: meta.editorNote.trim().isEmpty
+                  ? const Color(0xFF94A3B8)
+                  : const Color(0xFF1E293B),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final supportColorSwatch = extractSupportColor(meta.supportColor);
+    final creditsBox = Wrap(
+      key: const ValueKey('export-credits-wrap'),
+      spacing: 6,
+      runSpacing: 6,
+      alignment: wideSheet ? WrapAlignment.end : WrapAlignment.start,
+      runAlignment: WrapAlignment.start,
+      children: [
+        _CreditTagPill(
+          role: '作曲',
+          value: _formatCreditValue(meta.composer),
+          fontFamily: fontFamily,
+        ),
+        _CreditTagPill(
+          role: '作词',
+          value: _formatCreditValue(meta.lyricist),
+          fontFamily: fontFamily,
+        ),
+        _CreditTagPill(
+          role: '编曲',
+          value: _formatCreditValue(meta.arranger),
+          fontFamily: fontFamily,
+        ),
+        _CreditTagPill(
+          role: '混音',
+          value: _formatCreditValue(meta.mixer),
+          fontFamily: fontFamily,
+        ),
+        _CreditTagPill(
+          role: '演唱',
+          value: _formatCreditValue(
+            meta.vocalist,
+            fallback: meta.artist,
+          ),
+          background: const Color(0xFF0F172A),
+          roleColor: const Color(0xFFCBD5E1),
+          valueColor: const Color(0xFFFFFFFF),
+          fontFamily: fontFamily,
+        ),
+        _CreditTagPill(
+          role: '应援色',
+          value: _formatCreditValue(meta.supportColor),
+          swatchColor: supportColorSwatch,
+          fontFamily: fontFamily,
+        ),
+        if (meta.showTuner)
+          _CreditTagPill(
+            role: '调教',
+            value: _formatCreditValue(meta.tuner),
+            background: const Color(0xFFEEF2FF),
+            borderColor: const Color(0xFFC7D2FE),
+            roleColor: const Color(0xFF6366F1),
+            valueColor: const Color(0xFF3730A3),
+            fontFamily: fontFamily,
+          ),
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (wideSheet)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: _kExportHeaderLeftFlex,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    titleAndEditor,
+                    const SizedBox(height: 10),
+                    editorNoteBox,
+                  ],
+                ),
+              ),
+              const SizedBox(width: _kExportHeaderGap),
+              Expanded(
+                flex: _kExportHeaderRightFlex,
+                child: creditsBox,
+              ),
+            ],
+          )
+        else ...[
+          titleAndEditor,
+          const SizedBox(height: 10),
+          creditsBox,
+          const SizedBox(height: 10),
+          editorNoteBox,
+        ],
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            for (final p in legendPresets)
+              CallBadgePill(preset: p, compact: true),
+            _ExportPill(
+              label: 'GT 警报',
+              background: const Color(0xFFF59E0B),
+              foreground: const Color(0xFF000000),
+              fontFamily: fontFamily,
+            ),
+            if (lines.any((l) => l.tailUpdraft))
+              _TailUpdraftExportPill(fontFamily: fontFamily),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _CallbookSheetFooter extends StatelessWidget {
+  const _CallbookSheetFooter({
+    required this.lineCount,
+    required this.wideSheet,
+    required this.forExport,
+    required this.fontFamily,
+  });
+
+  final int lineCount;
+  final bool wideSheet;
+  final bool forExport;
+  final String? fontFamily;
+
+  @override
+  Widget build(BuildContext context) {
+    final footerLeft = Text(
+      'Generated by CallbookMaker\nMade with ❤️ by 澪终(LingZhong)',
+      softWrap: forExport ? false : true,
+      maxLines: forExport ? 2 : null,
+      style: TextStyle(
+        fontFamily: fontFamily ?? 'GoogleSans',
+        fontSize: 10,
+        height: 1.35,
+        color: const Color(0xFF94A3B8),
+      ),
+    );
+
+    final footerStats = Text(
+      '共 $lineCount 句歌词',
+      softWrap: forExport ? false : true,
+      maxLines: forExport ? 1 : null,
+      style: TextStyle(
+        fontFamily: fontFamily ?? 'GoogleSans',
+        fontFeatures: const [ui.FontFeature.tabularFigures()],
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: const Color(0xFF94A3B8),
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.only(top: 10),
+      decoration: const BoxDecoration(
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
+      child: wideSheet
+          ? Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [footerLeft, footerStats],
+            )
+          : Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [footerLeft, footerStats],
+            ),
+    );
+  }
+}
+
+class _CallbookSheet extends StatelessWidget {
+  const _CallbookSheet({
+    required this.controller,
+    required this.presetMap,
+    required this.forExport,
+    required this.uniformCallColWidth,
+  });
+
+  final CallbookController controller;
+  final Map<String, CallPreset> presetMap;
+  final bool forExport;
+  final double uniformCallColWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final lines = c.sortedLines;
+    final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
+
     return DefaultTextStyle(
       style: TextStyle(
         fontFamily: fontFamily,
@@ -718,212 +1157,14 @@ class _CallbookSheet extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wideSheet = forExport || constraints.maxWidth >= 560;
-
-            final titleAndEditor = Column(
-              key: const ValueKey('export-title-column'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  displayTitle,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  displayArtist,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _ExportPill(
-                  label: '编者：$editorDisplay',
-                  background: const Color(0xFFF1F5F9),
-                  foreground: const Color(0xFF334155),
-                  fontFamily: fontFamily,
-                  fontSize: 12,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
-                  ),
-                ),
-              ],
-            );
-
-            final editorNoteBox = Container(
-              key: const ValueKey('export-editor-note-box'),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '编者语',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    editorNoteDisplay,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: meta.editorNote.trim().isEmpty
-                          ? const Color(0xFF94A3B8)
-                          : const Color(0xFF1E293B),
-                    ),
-                  ),
-                ],
-              ),
-            );
-
-            final supportColorSwatch = extractSupportColor(meta.supportColor);
-            final creditsBox = Wrap(
-              key: const ValueKey('export-credits-wrap'),
-              spacing: 6,
-              runSpacing: 6,
-              alignment: wideSheet ? WrapAlignment.end : WrapAlignment.start,
-              runAlignment: WrapAlignment.start,
-              children: [
-                _CreditTagPill(
-                  role: '作曲',
-                  value: _formatCreditValue(meta.composer),
-                  fontFamily: fontFamily,
-                ),
-                _CreditTagPill(
-                  role: '作词',
-                  value: _formatCreditValue(meta.lyricist),
-                  fontFamily: fontFamily,
-                ),
-                _CreditTagPill(
-                  role: '编曲',
-                  value: _formatCreditValue(meta.arranger),
-                  fontFamily: fontFamily,
-                ),
-                _CreditTagPill(
-                  role: '混音',
-                  value: _formatCreditValue(meta.mixer),
-                  fontFamily: fontFamily,
-                ),
-                _CreditTagPill(
-                  role: '演唱',
-                  value: _formatCreditValue(
-                    meta.vocalist,
-                    fallback: meta.artist,
-                  ),
-                  background: const Color(0xFF0F172A),
-                  roleColor: const Color(0xFFCBD5E1),
-                  valueColor: const Color(0xFFFFFFFF),
-                  fontFamily: fontFamily,
-                ),
-                _CreditTagPill(
-                  role: '应援色',
-                  value: _formatCreditValue(meta.supportColor),
-                  swatchColor: supportColorSwatch,
-                  fontFamily: fontFamily,
-                ),
-                if (meta.showTuner)
-                  _CreditTagPill(
-                    role: '调教',
-                    value: _formatCreditValue(meta.tuner),
-                    background: const Color(0xFFEEF2FF),
-                    borderColor: const Color(0xFFC7D2FE),
-                    roleColor: const Color(0xFF6366F1),
-                    valueColor: const Color(0xFF3730A3),
-                    fontFamily: fontFamily,
-                  ),
-              ],
-            );
-
-            final footerLeft = Text(
-              'Generated by CallbookMaker\nMade with ❤️ by 澪终(LingZhong)',
-              softWrap: forExport ? false : true,
-              maxLines: forExport ? 2 : null,
-              style: TextStyle(
-                fontFamily: fontFamily ?? 'GoogleSans',
-                fontSize: 10,
-                height: 1.35,
-                color: const Color(0xFF94A3B8),
-              ),
-            );
-
-            final footerStats = Text(
-              '共 ${lines.length} 句歌词',
-              softWrap: forExport ? false : true,
-              maxLines: forExport ? 1 : null,
-              style: TextStyle(
-                fontFamily: fontFamily ?? 'GoogleSans',
-                fontFeatures: const [ui.FontFeature.tabularFigures()],
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF94A3B8),
-              ),
-            );
-
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (wideSheet)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: _kExportHeaderLeftFlex,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            titleAndEditor,
-                            const SizedBox(height: 10),
-                            editorNoteBox,
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: _kExportHeaderGap),
-                      Expanded(
-                        flex: _kExportHeaderRightFlex,
-                        child: creditsBox,
-                      ),
-                    ],
-                  )
-                else ...[
-                  titleAndEditor,
-                  const SizedBox(height: 10),
-                  creditsBox,
-                  const SizedBox(height: 10),
-                  editorNoteBox,
-                ],
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final p in legendPresets)
-                      CallBadgePill(preset: p, compact: true),
-                    _ExportPill(
-                      label: 'GT 警报',
-                      background: const Color(0xFFF59E0B),
-                      foreground: const Color(0xFF000000),
-                      fontFamily: fontFamily,
-                    ),
-                    if (lines.any((l) => l.tailUpdraft))
-                      _TailUpdraftExportPill(fontFamily: fontFamily),
-                  ],
+                _CallbookSheetHeader(
+                  controller: c,
+                  lines: lines,
+                  wideSheet: wideSheet,
+                  fontFamily: fontFamily,
                 ),
                 const SizedBox(height: 14),
                 if (lines.isEmpty)
@@ -951,25 +1192,11 @@ class _CallbookSheet extends StatelessWidget {
                       fontFamily: fontFamily,
                     ),
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.only(top: 10),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                  ),
-                  child: wideSheet
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [footerLeft, footerStats],
-                        )
-                      : Wrap(
-                          spacing: 12,
-                          runSpacing: 6,
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [footerLeft, footerStats],
-                        ),
+                _CallbookSheetFooter(
+                  lineCount: lines.length,
+                  wideSheet: wideSheet,
+                  forExport: forExport,
+                  fontFamily: fontFamily,
                 ),
               ],
             );

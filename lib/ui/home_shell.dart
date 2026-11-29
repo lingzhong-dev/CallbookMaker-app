@@ -39,6 +39,9 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   bool _isUpdateDialogOpen = false;
   late bool _practiceMounted = widget.controller.isPracticeMode;
   late bool _onboardingMounted = widget.controller.showOnboarding;
+  late final Set<StudioRoute> _mountedRoutes = <StudioRoute>{
+    widget.controller.route,
+  };
   late final AnimationController _quickTrayCtrl = AnimationController(
     vsync: this,
     duration: AppMotion.spatialDefaultDuration,
@@ -109,6 +112,9 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       _shownStartupUpdateTag = null;
       _practiceMounted = widget.controller.isPracticeMode;
       _onboardingMounted = widget.controller.showOnboarding;
+      _mountedRoutes
+        ..clear()
+        ..add(widget.controller.route);
     }
   }
 
@@ -405,37 +411,38 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
               final effectiveSidebarExpanded =
                   canExpandSidebar && c.sidebarExpanded;
 
-              final pageContent = switch (c.route) {
-                StudioRoute.dashboard => DashboardView(controller: c),
-                StudioRoute.export => ExportView(controller: c),
-                StudioRoute.archive => ArchiveView(controller: c),
-                StudioRoute.more => MoreView(
-                  controller: c,
-                  rootResetNonce: c.moreRootResetNonce,
-                ),
-              };
-              final switchedPage = PageTransitionSwitcher(
-                duration: AppMotion.d(context, AppMotion.tabDuration),
-                layoutBuilder: (entries) => Stack(
-                  fit: StackFit.expand,
-                  children: entries,
-                ),
-                transitionBuilder: (child, primaryAnimation, secondaryAnimation) {
-                  final fadeIn = primaryAnimation.drive(
-                    CurveTween(curve: AppMotion.tabCurve),
-                  );
-                  final fadeOut = ReverseAnimation(secondaryAnimation).drive(
-                    CurveTween(curve: AppMotion.tabCurve),
-                  );
-                  return FadeTransition(
-                    opacity: fadeIn,
-                    child: FadeTransition(opacity: fadeOut, child: child),
-                  );
-                },
-                child: KeyedSubtree(
-                  key: ValueKey<StudioRoute>(c.route),
-                  child: pageContent,
-                ),
+              _mountedRoutes.add(c.route);
+              final switchedPage = Stack(
+                key: const ValueKey('home-shell-tab-deck'),
+                fit: StackFit.expand,
+                children: [
+                  for (final route in _routes)
+                    if (_mountedRoutes.contains(route))
+                      KeyedSubtree(
+                        key: ValueKey<StudioRoute>(route),
+                        child: Offstage(
+                          offstage: route != c.route,
+                          child: TickerMode(
+                            enabled: route == c.route,
+                            child: RepaintBoundary(
+                              child: switch (route) {
+                                StudioRoute.dashboard => DashboardView(
+                                  controller: c,
+                                ),
+                                StudioRoute.export => ExportView(controller: c),
+                                StudioRoute.archive => ArchiveView(
+                                  controller: c,
+                                ),
+                                StudioRoute.more => MoreView(
+                                  controller: c,
+                                  rootResetNonce: c.moreRootResetNonce,
+                                ),
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                ],
               );
 
               final appBar = Container(
@@ -604,24 +611,8 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                 fit: StackFit.expand,
                 children: [
                   if (isMobile)
-                    TweenAnimationBuilder<double>(
-                      tween: Tween<double>(
-                        end: trayActive ? 168.0 : 52.0,
-                      ),
-                      duration: AppMotion.d(
-                        context,
-                        AppMotion.spatialDefaultDuration,
-                      ),
-                      curve: SpringCurve(
-                        AppMotion.spatialDefault,
-                        seconds:
-                            AppMotion.spatialDefaultDuration.inMilliseconds /
-                            1000.0,
-                      ),
-                      builder: (context, trayInset, child) => BottomInsetScope(
-                        inset: mobileBaseInset + trayInset,
-                        child: child!,
-                      ),
+                    BottomInsetScope(
+                      inset: mobileBaseInset + (trayActive ? 168.0 : 52.0),
                       child: mainColumn,
                     )
                   else

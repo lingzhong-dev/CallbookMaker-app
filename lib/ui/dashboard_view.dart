@@ -470,13 +470,15 @@ class _DashboardViewState extends State<DashboardView> {
           );
         } else {
           final isMobile = constraints.maxWidth < 600;
-          final leftColumn = isMobile
-              ? _buildMobileControlColumn(context, c, scheme)
-              : _buildLeftControlColumn(context, c, scheme);
+          final leadingHeaders = isMobile
+              ? _buildMobileControlCards(context, c, scheme)
+              : _buildCompactControlCards(context, c, scheme);
           final timeline = TimelineEditorWidget(
             key: _compactTimelineKey,
             controller: c,
             compact: true,
+            leadingHeaders: leadingHeaders,
+            compactHorizontalPadding: 16,
             externalScrollController: _scrollController,
           );
           body = Column(
@@ -489,27 +491,7 @@ class _DashboardViewState extends State<DashboardView> {
                   return _buildCompactStickyTransportBar(context, c, scheme);
                 },
               ),
-              Expanded(
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    _compactTimelineKey.currentState
-                        ?.handleOuterScrollNotification(notification);
-                    return false;
-                  },
-                  child: SingleChildScrollView(
-                    controller: _scrollController,
-                    padding: EdgeInsets.fromLTRB(16, 4, 16, 20 + bottomInset),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        leftColumn,
-                        const SizedBox(height: 12),
-                        timeline,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              Expanded(child: timeline),
             ],
           );
         }
@@ -655,23 +637,27 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
-  Widget _buildMobileControlColumn(
+  List<Widget> _buildMobileControlCards(
     BuildContext context,
     CallbookController c,
     ColorScheme scheme,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildHeroCard(context, c, scheme),
-        const SizedBox(height: 12),
-        _buildMobileToolsToggleCard(context, c, scheme),
-        if (_mobileToolsExpanded) ...[
-          const SizedBox(height: 12),
-          _buildLeftSecondaryColumn(context, c, scheme),
-        ],
-      ],
-    );
+    return [
+      _buildHeroCard(context, c, scheme),
+      _buildMobileToolsToggleCard(context, c, scheme),
+      if (_mobileToolsExpanded) ..._buildLeftSecondaryCards(context, c, scheme),
+    ];
+  }
+
+  List<Widget> _buildCompactControlCards(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    return [
+      _buildHeroCard(context, c, scheme),
+      ..._buildLeftSecondaryCards(context, c, scheme),
+    ];
   }
 
   Widget _buildMobileToolsToggleCard(
@@ -753,25 +739,34 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
+  List<Widget> _buildLeftSecondaryCards(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    return [
+      _buildCreditsAndEditorCard(context, c, scheme),
+      _buildAudioSettingsCard(context, c, scheme),
+      _buildBpmSparkCard(context, c, scheme),
+      _buildCoverageSparkCard(context, c, scheme),
+      _buildExportJumpCard(context, c, scheme),
+      AudioSourcePanel(controller: c),
+    ];
+  }
+
   Widget _buildLeftSecondaryColumn(
     BuildContext context,
     CallbookController c,
     ColorScheme scheme,
   ) {
+    final cards = _buildLeftSecondaryCards(context, c, scheme);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildCreditsAndEditorCard(context, c, scheme),
-        const SizedBox(height: 12),
-        _buildAudioSettingsCard(context, c, scheme),
-        const SizedBox(height: 12),
-        _buildBpmSparkCard(context, c, scheme),
-        const SizedBox(height: 12),
-        _buildCoverageSparkCard(context, c, scheme),
-        const SizedBox(height: 12),
-        _buildExportJumpCard(context, c, scheme),
-        const SizedBox(height: 12),
-        AudioSourcePanel(controller: c),
+        for (var i = 0; i < cards.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          cards[i],
+        ],
       ],
     );
   }

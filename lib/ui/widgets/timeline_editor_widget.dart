@@ -49,11 +49,15 @@ class TimelineEditorWidget extends StatefulWidget {
     required this.controller,
     this.compact = false,
     this.externalScrollController,
+    this.leadingHeaders = const <Widget>[],
+    this.compactHorizontalPadding = 0.0,
   });
 
   final CallbookController controller;
   final bool compact;
   final ScrollController? externalScrollController;
+  final List<Widget> leadingHeaders;
+  final double compactHorizontalPadding;
 
   @override
   State<TimelineEditorWidget> createState() => TimelineEditorWidgetState();
@@ -771,37 +775,39 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
     final canSplitSection = !leaving &&
         line.kind.isSection &&
         (line.endTimeMs - line.startTimeMs) >= 1000;
-    return EntryTransition(
-      key: ValueKey<String>('timeline-entry-${line.id}'),
-      animation: _lineTransitions.animationOf(line.id),
-      leaving: leaving,
-      child: KeyedSubtree(
-        key: _lineKeys.putIfAbsent(line.id, GlobalKey.new),
-        child: _ReactiveTimelineLineCard(
-          controller: c,
-          line: line,
-          presetMap: presetMap,
-          gtAlert: gtAlert,
-          isSelected: !leaving && c.activeLineId == line.id,
-          canMergeNext: canMergeNext,
-          canSplit: canSplit,
-          canSplitSection: canSplitSection,
-          onCreatePreset: () => _openCreatePresetDialog(context),
-          onAddSectionAfter: () => _openAddSectionDialog(
-            context,
-            initialKind: LyricLineKind.interlude,
-            afterLineId: line.id,
+    return RepaintBoundary(
+      child: EntryTransition(
+        key: ValueKey<String>('timeline-entry-${line.id}'),
+        animation: _lineTransitions.animationOf(line.id),
+        leaving: leaving,
+        child: KeyedSubtree(
+          key: _lineKeys.putIfAbsent(line.id, GlobalKey.new),
+          child: _ReactiveTimelineLineCard(
+            controller: c,
+            line: line,
+            presetMap: presetMap,
+            gtAlert: gtAlert,
+            isSelected: !leaving && c.activeLineId == line.id,
+            canMergeNext: canMergeNext,
+            canSplit: canSplit,
+            canSplitSection: canSplitSection,
+            onCreatePreset: () => _openCreatePresetDialog(context),
+            onAddSectionAfter: () => _openAddSectionDialog(
+              context,
+              initialKind: LyricLineKind.interlude,
+              afterLineId: line.id,
+            ),
+            onEditLine: () => _openEditLineDialog(context, line),
+            onDoubleTapEdit: () => _openEditLineDialog(
+              context,
+              line,
+              autofocusOriginal: true,
+            ),
+            onSplitLine: () => _openSplitLineDialog(context, line),
+            onSplitSection: () => _openSplitSectionDialog(context, line),
+            onOpenSuffix: (tag, preset) =>
+                _openSuffixDialog(context, line, tag, preset),
           ),
-          onEditLine: () => _openEditLineDialog(context, line),
-          onDoubleTapEdit: () => _openEditLineDialog(
-            context,
-            line,
-            autofocusOriginal: true,
-          ),
-          onSplitLine: () => _openSplitLineDialog(context, line),
-          onSplitSection: () => _openSplitSectionDialog(context, line),
-          onOpenSuffix: (tag, preset) =>
-              _openSuffixDialog(context, line, tag, preset),
         ),
       ),
     );
@@ -1092,9 +1098,77 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
           );
         }
 
+        if (widget.compact && constraints.hasBoundedHeight) {
+          final hPad = widget.compactHorizontalPadding;
+          final bottomInset = BottomInsetScope.of(context);
+          return NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              _autoScroller.handleScrollNotification(notification, c);
+              return false;
+            },
+            child: CustomScrollView(
+              controller: _effectiveScrollController,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+              physics: const ClampingScrollPhysics(),
+              slivers: [
+                for (var i = 0; i < widget.leadingHeaders.length; i++)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      i == 0 ? 4 : 0,
+                      hPad,
+                      12,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: RepaintBoundary(child: widget.leadingHeaders[i]),
+                    ),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    hPad,
+                    widget.leadingHeaders.isEmpty ? 4 : 0,
+                    hPad,
+                    isMobileViewport ? 12 : 10,
+                  ),
+                  sliver: SliverToBoxAdapter(child: toolbarCard),
+                ),
+                if (_displayedItems.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      0,
+                      hPad,
+                      20 + bottomInset,
+                    ),
+                    sliver: SliverToBoxAdapter(child: emptyCard),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      0,
+                      hPad,
+                      20 + bottomInset,
+                    ),
+                    sliver: SliverList.separated(
+                      itemCount: _displayedItems.length,
+                      separatorBuilder: (_, _) => SizedBox(height: cardGap),
+                      itemBuilder: (context, idx) =>
+                          _buildTimelineItem(context, idx, presetMap),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            for (final header in widget.leadingHeaders) ...[
+              header,
+              const SizedBox(height: 12),
+            ],
             toolbarCard,
             SizedBox(height: isMobileViewport ? 12 : 10),
             if (_displayedItems.isEmpty)
