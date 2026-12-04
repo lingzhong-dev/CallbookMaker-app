@@ -10,7 +10,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/callbook_models.dart';
@@ -417,100 +416,106 @@ class _ExportViewState extends State<ExportView> {
     }
   }
 
-  String _buildMarkdown() {
+  String _buildPlainText() {
     final c = widget.controller;
     final meta = c.project.meta;
     final presetMap = c.presetMap;
+    final displayTitle = meta.title.trim().isEmpty
+        ? '未命名 Call 本'
+        : meta.title.trim();
     final creditParts = <String>[
-      '艺人：${_formatCreditValue(meta.artist)}',
-      '作曲：${_formatCreditValue(meta.composer)}',
-      '作词：${_formatCreditValue(meta.lyricist)}',
-      '编曲：${_formatCreditValue(meta.arranger)}',
-      '混音：${_formatCreditValue(meta.mixer)}',
-      '演唱：${_formatCreditValue(meta.vocalist, fallback: meta.artist)}',
-      '应援色：${_formatCreditValue(meta.supportColor)}',
-      if (meta.showTuner) '调教：${_formatCreditValue(meta.tuner)}',
+      if (meta.artist.trim().isNotEmpty) '艺人：${meta.artist.trim()}',
+      if (meta.composer.trim().isNotEmpty) '作曲：${meta.composer.trim()}',
+      if (meta.lyricist.trim().isNotEmpty) '作词：${meta.lyricist.trim()}',
+      if (meta.arranger.trim().isNotEmpty) '编曲：${meta.arranger.trim()}',
+      if (meta.mixer.trim().isNotEmpty) '混音：${meta.mixer.trim()}',
+      if (meta.vocalist.trim().isNotEmpty)
+        '演唱：${meta.vocalist.trim()}'
+      else if (meta.artist.trim().isNotEmpty)
+        '演唱：${meta.artist.trim()}',
+      if (meta.supportColor.trim().isNotEmpty)
+        '应援色：${meta.supportColor.trim()}',
+      if (meta.showTuner && meta.tuner.trim().isNotEmpty)
+        '调教：${meta.tuner.trim()}',
     ];
     final editorDisplay = meta.editorName.trim().isEmpty
         ? '未署名'
         : meta.editorName.trim();
     final noteDisplay = meta.editorNote.trim();
 
-    final buf = StringBuffer()
-      ..writeln('# ${meta.title}')
-      ..writeln('> ${creditParts.join(' · ')}')
+    final buf = StringBuffer()..writeln('《$displayTitle》');
+    if (creditParts.isNotEmpty) {
+      buf.writeln(creditParts.join(' · '));
+    }
+    buf
       ..writeln(
         noteDisplay.isEmpty
-            ? '> 编者：$editorDisplay'
-            : '> 编者：$editorDisplay ｜ 编者语：$noteDisplay',
+            ? '编者：$editorDisplay'
+            : '编者：$editorDisplay ｜ 编者语：$noteDisplay',
       )
       ..writeln()
-      ..writeln('## 歌词与 Call 时间轴');
+      ..writeln('—— 歌词与 Call 时间轴 ——');
 
     for (final line in c.sortedLines) {
-      final tags = [
+      final isSec = line.kind.isSection;
+      final timestamp = formatMsToClock(line.startTimeMs);
+      final tags = <String>[
         for (final t in line.calls)
           if (presetMap[t.presetId] case final p?)
-            '`${p.label}${t.suffix != null && t.suffix!.isNotEmpty ? " ${t.suffix}" : ""}`',
+            '${p.label}${t.suffix != null && t.suffix!.trim().isNotEmpty ? " ${t.suffix!.trim()}" : ""}',
       ];
-      final callColumn = tags.isEmpty ? '`—`' : tags.join(' ');
       final gtAlert = c.getAlertForLine(line.id);
       final gtNote = gtAlert?.note.trim() ?? '';
-      final gtSegment = gtAlert == null
-          ? ''
-          : ' 【GT 警报${gtNote.isNotEmpty ? " · $gtNote" : ""}】';
-      final shoutSegment = line.customShout.trim().isEmpty
-          ? ''
-          : ' 【${line.customShout.trim()}】';
-      final updraftSegment = line.tailUpdraft ? ' 【尾句上升气流】' : '';
-      final mainLineText = line.kind.isSection
+      final unalignedShout = isSec
+          ? line.customShout.trim()
+          : getUnalignedCustomShout(line);
+      final alignedShouts = <String>[
+        if (!isSec)
+          for (final cue in line.alignedCalls)
+            if (cue.text.trim().isNotEmpty) cue.text.trim(),
+      ];
+
+      final annotations = <String>[
+        if (gtAlert != null)
+          'GT 警报${gtNote.isNotEmpty ? " · $gtNote" : ""}',
+        if (tags.isNotEmpty) tags.join(' / '),
+        if (unalignedShout.isNotEmpty) unalignedShout,
+        if (alignedShouts.isNotEmpty) alignedShouts.join(' / '),
+      ];
+
+      final mainLineText = isSec
           ? (line.text.original.trim().isEmpty
                 ? '【${line.kind.zhLabel}】'
                 : line.text.original.trim())
-          : line.text.original;
-      buf.writeln('- [$callColumn]$gtSegment$shoutSegment');
-      buf.writeln('  $mainLineText$updraftSegment');
-      if (!line.kind.isSection &&
+          : line.text.original.trim();
+      final updraftSuffix = line.tailUpdraft ? ' ↗ 尾句上升气流' : '';
+      final annotationSuffix = annotations.isEmpty
+          ? ''
+          : ' ｜ ${annotations.join(' · ')}';
+
+      buf.writeln('[$timestamp] $mainLineText$updraftSuffix$annotationSuffix');
+      if (!isSec &&
           c.displayLayers.showRomaji &&
           line.text.romaji != null &&
           line.text.romaji!.trim().isNotEmpty) {
-        buf.writeln('  `${line.text.romaji!.trim()}`');
+        buf.writeln('  ${line.text.romaji!.trim()}');
       }
-      if (!line.kind.isSection &&
+      if (!isSec &&
           c.displayLayers.showTranslation &&
           line.text.translation != null &&
           line.text.translation!.trim().isNotEmpty) {
-        buf.writeln('  _${line.text.translation}_');
+        buf.writeln('  ${line.text.translation!.trim()}');
       }
     }
     return buf.toString();
   }
 
-  Future<void> _copyMarkdown() async {
-    if (!await _promptEditorInfoBeforeExport(formatBadge: 'Markdown')) return;
+  Future<void> _copyPlainText() async {
+    if (!await _promptEditorInfoBeforeExport(formatBadge: '纯文本')) return;
     final c = widget.controller;
-    await Clipboard.setData(ClipboardData(text: _buildMarkdown()));
-    c.setStatus('已复制 Markdown Call 本到剪贴板');
-    c.notify('已复制 Markdown Call 本到剪贴板', level: BannerLevel.success);
-  }
-
-  Future<void> _shareMarkdown() async {
-    if (!await _promptEditorInfoBeforeExport(formatBadge: '文本分享')) return;
-    try {
-      await Share.share(
-        _buildMarkdown(),
-        subject: '${widget.controller.project.meta.title} · Live Call 本',
-      );
-    } catch (_) {
-      await _copyMarkdownAfterPrompt();
-    }
-  }
-
-  Future<void> _copyMarkdownAfterPrompt() async {
-    final c = widget.controller;
-    await Clipboard.setData(ClipboardData(text: _buildMarkdown()));
-    c.setStatus('已复制 Markdown Call 本到剪贴板');
-    c.notify('已复制 Markdown Call 本到剪贴板', level: BannerLevel.success);
+    await Clipboard.setData(ClipboardData(text: _buildPlainText()));
+    c.setStatus('已复制纯文本 Call 本到剪贴板');
+    c.notify('已复制纯文本 Call 本到剪贴板', level: BannerLevel.success);
   }
 
   @override
@@ -605,13 +610,8 @@ class _ExportViewState extends State<ExportView> {
               TonalButton(
                 size: TonalButtonSize.compact,
                 glyph: Glyphs.copy,
-                label: '复制 Markdown',
-                onPressed: _copyMarkdown,
-              ),
-              TonalButton(
-                size: TonalButtonSize.compact,
-                label: '分享文本',
-                onPressed: _shareMarkdown,
+                label: '复制纯文本',
+                onPressed: _copyPlainText,
               ),
             ],
           ),

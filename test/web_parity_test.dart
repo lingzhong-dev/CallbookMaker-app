@@ -1234,9 +1234,9 @@ void main() {
     );
   });
 
-  group('6. ExportView, QuickRefSheet, File JSON, Markdown & XLSX', () {
+  group('6. ExportView, QuickRefSheet, File JSON, Plain Text & XLSX', () {
     testWidgets(
-      'ExportView renders QuickRefSheet, exports actual JSON project file without touching clipboard, copies Markdown & builds valid 2-sheet XLSX',
+      'ExportView renders QuickRefSheet, exports actual JSON project file without touching clipboard, copies plain text & builds valid 2-sheet XLSX',
       timeout: const Timeout(Duration(seconds: 20)),
       (tester) async {
         final controller = await _initController();
@@ -1270,8 +1270,9 @@ void main() {
           expect(find.textContaining('速查'), findsNothing);
           expect(find.text('生成 PNG 长图'), findsOneWidget);
           expect(find.text('导出 Excel (.xlsx)'), findsOneWidget);
-          expect(find.text('复制 Markdown'), findsOneWidget);
-          expect(find.text('分享文本'), findsOneWidget);
+          expect(find.text('复制纯文本'), findsOneWidget);
+          expect(find.text('复制 Markdown'), findsNothing);
+          expect(find.text('分享文本'), findsNothing);
           expect(find.text('导出 JSON'), findsOneWidget);
           expect(find.text('导入工程'), findsOneWidget);
           final footerFinder = find.text(
@@ -1353,17 +1354,19 @@ void main() {
             isTrue,
           );
 
-          // Copy Markdown flow (note preserved, timing cue text removed)
-          await tester.tap(find.text('复制 Markdown'));
+          // Copy clean plain-text flow (no Markdown syntax noise, timestamps & notes preserved)
+          await tester.tap(find.text('复制纯文本'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('确认并导出'));
           await tester.pumpAndSettle();
-          expect(clipboardText, contains('# 来自瓦纳海姆'));
-          expect(clipboardText, contains('## 歌词与 Call 时间轴'));
+          expect(clipboardText, contains('《来自瓦纳海姆》'));
+          expect(clipboardText, contains('—— 歌词与 Call 时间轴 ——'));
           expect(clipboardText, contains('编者：澪终'));
           expect(clipboardText, contains('尾句上升气流'));
           expect(clipboardText, contains('GT 警报'));
           expect(clipboardText, contains('吉他前准备'));
+          expect(clipboardText, isNot(contains('## ')));
+          expect(clipboardText, isNot(contains('`—`')));
           expect(clipboardText, isNot(contains('时机：')));
 
           // Real XLSX export XML verification

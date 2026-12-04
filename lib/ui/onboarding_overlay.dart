@@ -947,8 +947,8 @@ class _OnboardingOverlayState extends State<OnboardingOverlay>
       ),
       (
         glyph: CallbookGlyphs.archive,
-        title: 'Markdown / JSON 工程备份',
-        desc: '导出 JSON 工程文件或复制 Markdown，与同好无缝接力共创',
+        title: '纯文本 / JSON 工程备份',
+        desc: '导出 JSON 工程文件或复制纯文本 Call 本，与同好无缝接力共创',
       ),
     ];
 

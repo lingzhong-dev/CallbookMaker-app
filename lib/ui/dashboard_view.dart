@@ -1937,7 +1937,7 @@ class _DashboardViewState extends State<DashboardView> {
                           .copyWith(color: scheme.onSurface),
                     ),
                     Text(
-                      'PNG 长图 · Excel · Markdown · JSON',
+                      'PNG 长图 · Excel · 纯文本 · JSON',
                       style: AppTextStyle.caption2
                           .of(context)
                           .copyWith(color: scheme.onSurfaceVariant),
