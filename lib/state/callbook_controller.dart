@@ -19,6 +19,7 @@ import '../services/japanese_ruby_annotator.dart';
 import '../services/lrclib_direct_client.dart';
 import '../services/netease_direct_client.dart';
 import '../services/project_storage.dart';
+import '../services/batch_playlist_import_service.dart';
 import '../services/qqmusic_direct_client.dart';
 import '../utils/aligned_calls.dart';
 import '../utils/lrc_ruby_parser.dart';
@@ -136,7 +137,7 @@ class _TimelineUndoEntry {
   final String label;
 }
 
-class CallbookController extends ChangeNotifier {
+class CallbookController extends ChangeNotifier implements CallbookExportData {
   CallbookController({
     ProjectStorage? storage,
     NeteaseDirectClient? neteaseDirectClient,
@@ -230,19 +231,25 @@ class CallbookController extends ChangeNotifier {
   final ValueNotifier<AppReleaseInfo?> _startupUpdatePromptNotifier =
       ValueNotifier<AppReleaseInfo?>(null);
   final ValueNotifier<int> _updateDialogSignal = ValueNotifier<int>(0);
-  final ValueNotifier<String?> _playingLineIdNotifier = ValueNotifier<String?>(null);
-  final ValueNotifier<String?> _upcomingLineIdNotifier = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> _playingLineIdNotifier = ValueNotifier<String?>(
+    null,
+  );
+  final ValueNotifier<String?> _upcomingLineIdNotifier = ValueNotifier<String?>(
+    null,
+  );
   final ValueNotifier<bool> _isPlayingNotifier = ValueNotifier<bool>(false);
-  final ValueNotifier<String> _statusNotifier =
-      ValueNotifier<String>('已就绪 · CallbookMaker');
+  final ValueNotifier<String> _statusNotifier = ValueNotifier<String>(
+    '已就绪 · CallbookMaker',
+  );
   final ValueNotifier<AppBannerEvent?> _bannerNotifier =
       ValueNotifier<AppBannerEvent?>(null);
   final ValueNotifier<GtFlashEvent?> _gtFlashNotifier =
       ValueNotifier<GtFlashEvent?>(null);
   final ValueNotifier<int> _jumpToCurrentLineSignal = ValueNotifier<int>(0);
   final ValueNotifier<int> _scrollToTopSignal = ValueNotifier<int>(0);
-  final ValueNotifier<bool> shortcutsVisibleNotifier =
-      ValueNotifier<bool>(false);
+  final ValueNotifier<bool> shortcutsVisibleNotifier = ValueNotifier<bool>(
+    false,
+  );
   int _bannerSeq = 0;
   int _gtFlashSeq = 0;
 
@@ -261,9 +268,10 @@ class CallbookController extends ChangeNotifier {
   List<CallPreset> _allPresetsCache = List<CallPreset>.unmodifiable(
     defaultCallPresets,
   );
-  Map<String, CallPreset> _presetMapCache = Map<String, CallPreset>.unmodifiable({
-    for (final p in defaultCallPresets) p.id: p,
-  });
+  Map<String, CallPreset> _presetMapCache =
+      Map<String, CallPreset>.unmodifiable({
+        for (final p in defaultCallPresets) p.id: p,
+      });
   DisplayLayers _displayLayers = const DisplayLayers();
   String? _activeLineId;
   StudioRoute _route = StudioRoute.dashboard;
@@ -333,6 +341,173 @@ class CallbookController extends ChangeNotifier {
   bool _isConfiguringQqCookie = false;
   String _statusMessage = '已就绪 · CallbookMaker';
   List<TrackSummary> _searchResults = const [];
+  BatchPlaylistImportService get playlistImporter => BatchPlaylistImportService(
+    _neteaseDirect,
+    _qqmusicDirect,
+    _lrclibDirect,
+    _rubyAnnotator,
+    neteaseCookie: _savedNeteaseCookie,
+    qqCookie: _savedQqMusicCookie,
+    thresholds: _sectionThresholds,
+    preferRoma: _preferNeteaseRomaLrc,
+    filterCredits: _filterLrcHeaderCredits,
+  );
+  String? currentFolderId;
+  List<CallbookFolder> get folders => List.unmodifiable(_storage.folders);
+  String? get archiveRootPath => _storage.archiveRootPath;
+  String? get archiveRecoveryMessage => _storage.recoveryMessage;
+  bool get isCustomArchivePath => _storage.isCustomArchivePath;
+  String folderName(String? id) =>
+      folders.where((f) => f.id == id).firstOrNull?.name ?? '全部存档';
+  void openFolder(String? id) {
+    currentFolderId = id;
+    _notifyArchiveChanged();
+  }
+
+  Future<void> _libraryWrites = Future.value();
+  Future<T> _editLibrary<T>(Future<T> Function() edit) {
+    final result = _libraryWrites.then((_) => edit());
+    _libraryWrites = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return result;
+  }
+
+  Future<void> changeArchiveRootPath(String? path, {required bool migrate}) =>
+      _editLibrary(() async {
+        await _storage.changeArchiveRootPath(path, migrate: migrate);
+        _archives = await _storage.loadArchives();
+        currentFolderId = null;
+        if (!migrate || activeArchiveEntry == null) {
+          _activeArchiveId = null;
+          _persistArchiveSession();
+        }
+        _notifyArchiveChanged();
+      });
+
+  Future<void> resetArchiveRootPath({bool migrate = true}) =>
+      changeArchiveRootPath(null, migrate: migrate);
+  Future<CallbookFolder> createFolder(String name) => _editLibrary(() async {
+    if (name.trim().isEmpty) throw ArgumentError('请输入文件夹名称');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final folder = CallbookFolder(
+      id: 'folder-$now-${math.Random().nextInt(1 << 30)}',
+      name: name.trim(),
+      createdAt: now,
+      updatedAt: now,
+      sortOrder: folders.length,
+    );
+    await _storage.saveFolders([...folders, folder]);
+    _notifyArchiveChanged();
+    return folder;
+  });
+
+  Future<void> renameFolder(String id, String name) => _editLibrary(() async {
+    if (name.trim().isEmpty) throw ArgumentError('请输入文件夹名称');
+    await _storage.saveFolders([
+      for (final f in folders)
+        if (f.id == id)
+          f.copyWith(
+            name: name.trim(),
+            updatedAt: DateTime.now().millisecondsSinceEpoch,
+          )
+        else
+          f,
+    ]);
+    _notifyArchiveChanged();
+  });
+
+  Future<void> deleteFolder(String id, {bool deleteContents = false}) =>
+      _editLibrary(() async {
+        final ids = _archives
+            .where((e) => e.folderId == id)
+            .map((e) => e.id)
+            .toSet();
+        if (deleteContents) {
+          await _deleteEntries(ids);
+        } else {
+          await _moveEntries(ids, null);
+        }
+        await _storage.saveFolders(folders.where((f) => f.id != id).toList());
+        if (currentFolderId == id) currentFolderId = null;
+        _notifyArchiveChanged();
+      });
+
+  Future<void> moveArchivesToFolder(
+    Iterable<String> archiveIds,
+    String? targetFolderId,
+  ) => _editLibrary(() => _moveEntries(archiveIds, targetFolderId));
+  Future<void> _moveEntries(
+    Iterable<String> archiveIds,
+    String? targetFolderId,
+  ) async {
+    if (targetFolderId != null && !folders.any((f) => f.id == targetFolderId)) {
+      throw StateError('目标文件夹不存在');
+    }
+    final ids = archiveIds.toSet();
+    await _replaceArchives([
+      for (final e in _archives)
+        if (ids.contains(e.id))
+          e.copyWith(
+            folderId: targetFolderId,
+            clearFolder: targetFolderId == null,
+          )
+        else
+          e,
+    ]);
+  }
+
+  Future<void> deleteArchives(Iterable<String> archiveIds) =>
+      _editLibrary(() => _deleteEntries(archiveIds));
+  Future<void> _deleteEntries(Iterable<String> archiveIds) async {
+    final ids = archiveIds.toSet();
+    await _replaceArchives(
+      _archives.where((e) => !ids.contains(e.id)).toList(),
+    );
+    if (ids.contains(_activeArchiveId)) {
+      _activeArchiveId = null;
+      _persistArchiveSession();
+      _notifyArchiveChanged();
+    }
+  }
+
+  Future<void> _replaceArchives(List<CallbookArchiveEntry> next) async {
+    final previous = _archives;
+    _archives = next;
+    try {
+      await _storage.saveArchives(next);
+    } catch (_) {
+      if (identical(_archives, next)) _archives = previous;
+      rethrow;
+    }
+    _notifyArchiveChanged();
+  }
+
+  Future<CallbookArchiveEntry> saveProjectToArchiveEntry(
+    CallProject project, {
+    String? folderId,
+    String? customName,
+  }) => _editLibrary(() async {
+    if (folderId != null && !folders.any((f) => f.id == folderId)) {
+      throw StateError('目标文件夹不存在');
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final e = CallbookArchiveEntry(
+      id: 'archive-$now-${math.Random().nextInt(1 << 30)}',
+      name: customName ?? project.meta.title,
+      folderId: folderId,
+      createdAt: now,
+      savedAt: now,
+      project: project,
+      lineCount: project.lines.length,
+      taggedCount: CallbookArchiveEntry.computeTaggedCount(project),
+      alertCount: project.alerts.length,
+    );
+    await _replaceArchives([e, ..._archives]);
+    return e;
+  });
+
   List<CallbookArchiveEntry> _archives = const [];
   String? _activeArchiveId;
   bool _hasUnsavedChanges = false;
@@ -350,9 +525,17 @@ class CallbookController extends ChangeNotifier {
       : _snapFallbackWatch.elapsedMilliseconds;
 
   // Sparkline Histories (`LineChart` data)
-  final List<double> _beatPulseSeries = List<double>.filled(24, 0.24, growable: true);
+  final List<double> _beatPulseSeries = List<double>.filled(
+    24,
+    0.24,
+    growable: true,
+  );
   int _beatSeriesRevision = 0;
-  final List<double> _callDensitySeries = List<double>.filled(16, 0.2, growable: true);
+  final List<double> _callDensitySeries = List<double>.filled(
+    16,
+    0.2,
+    growable: true,
+  );
   int _callDensityRevision = 0;
 
   Timer? _persistTimer;
@@ -390,8 +573,10 @@ class CallbookController extends ChangeNotifier {
   ValueListenable<AppReleaseInfo?> get startupUpdatePromptListenable =>
       _startupUpdatePromptNotifier;
   ValueListenable<int> get updateDialogSignal => _updateDialogSignal;
-  ValueListenable<String?> get playingLineIdListenable => _playingLineIdNotifier;
-  ValueListenable<String?> get upcomingLineIdListenable => _upcomingLineIdNotifier;
+  ValueListenable<String?> get playingLineIdListenable =>
+      _playingLineIdNotifier;
+  ValueListenable<String?> get upcomingLineIdListenable =>
+      _upcomingLineIdNotifier;
   ValueListenable<bool> get isPlayingListenable => _isPlayingNotifier;
   ValueListenable<String> get statusListenable => _statusNotifier;
   ValueListenable<AppBannerEvent?> get bannerListenable => _bannerNotifier;
@@ -428,6 +613,7 @@ class CallbookController extends ChangeNotifier {
   DateTime? get lastUpdateCheckedAt => _lastUpdateCheckedAt;
   bool get isFetchingLyrics => _isFetchingLyrics;
   bool get followPausedByScrollTop => _followPausedByScrollTop;
+  @override
   CallProject get project => _project;
   bool get canUndo => _undoHistory.isNotEmpty;
   String? get lastUndoLabel =>
@@ -435,10 +621,10 @@ class CallbookController extends ChangeNotifier {
   bool get hasExternalAudio => _audio.hasExternalAudio;
   List<CallbookArchiveEntry> get archives => List.unmodifiable(_archives);
   List<CallbookArchiveEntry> get sortedArchives {
-    final copy = [..._archives]
-      ..sort((a, b) => b.savedAt.compareTo(a.savedAt));
+    final copy = [..._archives]..sort((a, b) => b.savedAt.compareTo(a.savedAt));
     return copy;
   }
+
   String? get activeArchiveId => _activeArchiveId;
   CallbookArchiveEntry? get activeArchiveEntry {
     final id = _activeArchiveId;
@@ -448,14 +634,18 @@ class CallbookController extends ChangeNotifier {
     }
     return null;
   }
+
   bool get hasUnsavedChanges => _hasUnsavedChanges;
   bool get hasFetchedExternalLyrics => _hasFetchedExternalLyrics;
   bool get needsSavePromptBeforeSwitch => _activeArchiveId != null
       ? _hasUnsavedChanges
       : (_hasFetchedExternalLyrics || _hasUnsavedChanges);
+  @override
   List<CallPreset> get allPresets => _allPresetsCache;
+  @override
   Map<String, CallPreset> get presetMap => _presetMapCache;
   List<CallPreset> get customPresets => _customPresets;
+  @override
   DisplayLayers get displayLayers => _displayLayers;
   String? get activeLineId => _activeLineId;
   StudioRoute get route => _route;
@@ -471,6 +661,7 @@ class CallbookController extends ChangeNotifier {
   bool get liquidGlass => _liquidGlass;
   bool get reduceMotion => _reduceMotion;
   bool get floatingNavDock => _floatingNavDock;
+  @override
   bool get useGoogleSans => _useGoogleSans;
   double get textScale => _textScale;
 
@@ -506,6 +697,7 @@ class CallbookController extends ChangeNotifier {
       total: intro + interlude + outro,
     );
   }
+
   int get currentBar => _currentBar;
   int get currentBeatInBar => _currentBeatInBar;
   bool get isSearching => _isSearching;
@@ -534,6 +726,7 @@ class CallbookController extends ChangeNotifier {
   List<double> get callDensitySeries => List.unmodifiable(_callDensitySeries);
   int get callDensityRevision => _callDensityRevision;
 
+  @override
   List<LyricLine> get sortedLines => _sortedLinesCache;
 
   List<GtAlert> get sortedAlerts => _sortedAlertsCache;
@@ -556,6 +749,7 @@ class CallbookController extends ChangeNotifier {
       )
       .length;
 
+  @override
   GtAlert? getAlertForLine(String lineId) => _alertByLineIdCache[lineId];
 
   void _setProject(CallProject next) {
@@ -818,10 +1012,7 @@ class CallbookController extends ChangeNotifier {
         meta.sourceProvider == QqMusicDirectClient.providerId) {
       if (url.isNotEmpty && !url.startsWith('blob:')) {
         try {
-          await _audio.setAudioSource(
-            url: url,
-            fallbackDurationMs: durationMs,
-          );
+          await _audio.setAudioSource(url: url, fallbackDurationMs: durationMs);
           return;
         } catch (_) {
           if (isStale()) return;
@@ -872,10 +1063,7 @@ class CallbookController extends ChangeNotifier {
 
     if (url.isNotEmpty && !url.startsWith('blob:')) {
       try {
-        await _audio.setAudioSource(
-          url: url,
-          fallbackDurationMs: durationMs,
-        );
+        await _audio.setAudioSource(url: url, fallbackDurationMs: durationMs);
         return;
       } catch (_) {
         if (isStale()) return;
@@ -895,11 +1083,7 @@ class CallbookController extends ChangeNotifier {
             List<TrackSummary> matches = const [];
             try {
               matches = await _neteaseDirect
-                  .searchTracks(
-                    query,
-                    limit: 5,
-                    cookie: _savedNeteaseCookie,
-                  )
+                  .searchTracks(query, limit: 5, cookie: _savedNeteaseCookie)
                   .timeout(const Duration(seconds: 5));
             } catch (_) {
               matches = const [];
@@ -907,14 +1091,11 @@ class CallbookController extends ChangeNotifier {
             if (isStale()) return;
             if (matches.isNotEmpty) {
               final shortTitle = meta.title.split('（').first.toLowerCase();
-              final picked = matches.firstWhere(
-                (t) {
-                  final candidate = t.title.toLowerCase();
-                  return candidate.contains(shortTitle) ||
-                      shortTitle.contains(candidate);
-                },
-                orElse: () => matches.first,
-              );
+              final picked = matches.firstWhere((t) {
+                final candidate = t.title.toLowerCase();
+                return candidate.contains(shortTitle) ||
+                    shortTitle.contains(candidate);
+              }, orElse: () => matches.first);
               trackId = picked.id.trim();
             }
           }
@@ -922,10 +1103,7 @@ class CallbookController extends ChangeNotifier {
 
         if (trackId.isNotEmpty) {
           refreshed = await _neteaseDirect
-              .fetchTrackDetail(
-                trackId,
-                cookie: _savedNeteaseCookie,
-              )
+              .fetchTrackDetail(trackId, cookie: _savedNeteaseCookie)
               .timeout(const Duration(seconds: 6));
           if (isStale()) return;
           final freshUrl = refreshed.audioUrl.trim();
@@ -1131,7 +1309,8 @@ class CallbookController extends ChangeNotifier {
       );
       final savedSession = await _storage.loadArchiveSession();
       if (savedSession != null) {
-        final stillExists = savedSession.activeArchiveId != null &&
+        final stillExists =
+            savedSession.activeArchiveId != null &&
             _archives.any((a) => a.id == savedSession.activeArchiveId);
         _activeArchiveId = stillExists ? savedSession.activeArchiveId : null;
         _hasUnsavedChanges = savedSession.hasUnsavedChanges;
@@ -1268,10 +1447,7 @@ class CallbookController extends ChangeNotifier {
         _startupUpdatePromptNotifier.value = null;
         if (!silent) {
           setStatus('当前已是最新版本 ($appVersion)');
-          notify(
-            '当前已是最新版本 ($appVersion)',
-            level: prism.BannerLevel.success,
-          );
+          notify('当前已是最新版本 ($appVersion)', level: prism.BannerLevel.success);
         }
       }
       return result;
@@ -1341,7 +1517,8 @@ class CallbookController extends ChangeNotifier {
           final nowMs = throttleWatch.elapsedMilliseconds;
           final isSmallPayload = total > 0 && total <= 64 * 1024;
           final isComplete = total > 0 && received >= total;
-          final shouldNotify = isSmallPayload ||
+          final shouldNotify =
+              isSmallPayload ||
               isComplete ||
               lastNotifiedBytes < 0 ||
               (received - lastNotifiedBytes) >= 32 * 1024 ||
@@ -1450,13 +1627,17 @@ class CallbookController extends ChangeNotifier {
 
   void _applySavedThemeMap(Map<String, dynamic> map) {
     final modeIdx = map['themeMode'] as int?;
-    if (modeIdx != null && modeIdx >= 0 && modeIdx < prism.ThemeMode.values.length) {
+    if (modeIdx != null &&
+        modeIdx >= 0 &&
+        modeIdx < prism.ThemeMode.values.length) {
       _themeMode = prism.ThemeMode.values[modeIdx];
     }
     final seedInt = map['seedColor'] as int?;
     if (seedInt != null) _seedColor = Color(seedInt);
     final styleIdx = map['colorStyle'] as int?;
-    if (styleIdx != null && styleIdx >= 0 && styleIdx < prism.ColorStyle.values.length) {
+    if (styleIdx != null &&
+        styleIdx >= 0 &&
+        styleIdx < prism.ColorStyle.values.length) {
       _colorStyle = prism.ColorStyle.values[styleIdx];
     }
     _pureBlack = map['pureBlack'] == true;
@@ -1468,7 +1649,10 @@ class CallbookController extends ChangeNotifier {
     _offlineRubyEnabled = map['offlineRubyEnabled'] != false;
     _preferNeteaseRomaLrc = map['preferNeteaseRomaLrc'] != false;
     _filterLrcHeaderCredits = map['filterLrcHeaderCredits'] != false;
-    _textScale = ((map['textScale'] as num?)?.toDouble() ?? 1.0).clamp(0.85, 1.25);
+    _textScale = ((map['textScale'] as num?)?.toDouble() ?? 1.0).clamp(
+      0.85,
+      1.25,
+    );
   }
 
   void _refreshLocalDirectStatus() {
@@ -1663,8 +1847,7 @@ class CallbookController extends ChangeNotifier {
   }
 
   void toggleShortcutsPanel([bool? visible]) {
-    shortcutsVisibleNotifier.value =
-        visible ?? !shortcutsVisibleNotifier.value;
+    shortcutsVisibleNotifier.value = visible ?? !shortcutsVisibleNotifier.value;
   }
 
   void triggerScrollToTop() {
@@ -1921,9 +2104,7 @@ class CallbookController extends ChangeNotifier {
   void setLockBpmCalibrateDownbeat(bool locked) {
     if (_lockBpmCalibrateDownbeat == locked) return;
     _lockBpmCalibrateDownbeat = locked;
-    _setStatusInternal(
-      locked ? '已锁定 BPM，仅校准首拍位置' : '已解除 BPM 锁定',
-    );
+    _setStatusInternal(locked ? '已锁定 BPM，仅校准首拍位置' : '已解除 BPM 锁定');
     _alignmentNotifier.notifyListeners();
     _playbackNotifier.notifyListeners();
     notifyListeners();
@@ -1971,9 +2152,7 @@ class CallbookController extends ChangeNotifier {
     }
     _previewDownbeatOffsetMs = null;
     _setProject(
-      _project.copyWith(
-        meta: _project.meta.copyWith(offsetMs: nextOffset),
-      ),
+      _project.copyWith(meta: _project.meta.copyWith(offsetMs: nextOffset)),
     );
     _syncEngine();
     schedulePersist();
@@ -2173,10 +2352,7 @@ class CallbookController extends ChangeNotifier {
     await analyzeDownbeatForCurrentTrack();
   }
 
-  void applyDownbeatCandidateOffset(
-    int offsetMs, {
-    String label = '应用首拍辅助分析',
-  }) {
+  void applyDownbeatCandidateOffset(int offsetMs, {String label = '应用首拍辅助分析'}) {
     final nextOffset = clampSongOffsetMs(offsetMs);
     final prevOffset = _project.meta.offsetMs;
     _previewDownbeatOffsetMs = null;
@@ -2185,10 +2361,7 @@ class CallbookController extends ChangeNotifier {
       _undoCoalesceWatch.stop();
       _undoCoalesceWatch.reset();
       _undoHistory.add(
-        _TimelineUndoEntry(
-          offsetMsRestore: prevOffset,
-          label: label,
-        ),
+        _TimelineUndoEntry(offsetMsRestore: prevOffset, label: label),
       );
       if (_undoHistory.length > 25) {
         _undoHistory.removeAt(0);
@@ -2276,9 +2449,7 @@ class CallbookController extends ChangeNotifier {
       );
     } else {
       _tapBpmCandidate = null;
-      _setStatusInternal(
-        'Tap 已采样 ${_audio.tapSampleCount}/4 次，继续连按以生成候选 BPM',
-      );
+      _setStatusInternal('Tap 已采样 ${_audio.tapSampleCount}/4 次，继续连按以生成候选 BPM');
     }
     _alignmentNotifier.notifyListeners();
     _playbackNotifier.notifyListeners();
@@ -2375,9 +2546,7 @@ class CallbookController extends ChangeNotifier {
     final ordered = sortedLines;
     if (ordered.isEmpty) return;
     final idx = ordered.indexWhere((l) => l.id == _activeLineId);
-    final nextIdx = idx < 0
-        ? 0
-        : (idx + delta).clamp(0, ordered.length - 1);
+    final nextIdx = idx < 0 ? 0 : (idx + delta).clamp(0, ordered.length - 1);
     _activeLineId = ordered[nextIdx].id;
     _notifyProjectChanged();
   }
@@ -2480,10 +2649,7 @@ class CallbookController extends ChangeNotifier {
             if (c.suffix != nextSuffix) {
               changed = true;
             }
-            return LineCallTag(
-              presetId: c.presetId,
-              suffix: nextSuffix,
-            );
+            return LineCallTag(presetId: c.presetId, suffix: nextSuffix);
           })()
         else
           c,
@@ -2587,7 +2753,8 @@ class CallbookController extends ChangeNotifier {
             : null,
       );
     }
-    if (nextStrictStart != null && effectiveTarget.endTimeMs > nextStrictStart) {
+    if (nextStrictStart != null &&
+        effectiveTarget.endTimeMs > nextStrictStart) {
       effectiveTarget = effectiveTarget.copyWith(
         endTimeMs: nextStrictStart,
         text: effectiveTarget.kind.isSection
@@ -2673,7 +2840,8 @@ class CallbookController extends ChangeNotifier {
     final preservedSpan = current.endTimeMs > current.startTimeMs
         ? current.endTimeMs - current.startTimeMs
         : 400;
-    final candidateEnd = endTimeMs ??
+    final candidateEnd =
+        endTimeMs ??
         (startTimeMs != null
             ? effectiveStart + preservedSpan
             : current.endTimeMs);
@@ -2683,8 +2851,11 @@ class CallbookController extends ChangeNotifier {
     final nextOriginal = original ?? current.text.original;
     final nextAligned = original != null
         ? (nextOriginal.trim().isEmpty
-            ? const <AlignedCallCue>[]
-            : normalizeAlignedCalls(current.alignedCalls, nextOriginal.length))
+              ? const <AlignedCallCue>[]
+              : normalizeAlignedCalls(
+                  current.alignedCalls,
+                  nextOriginal.length,
+                ))
         : current.alignedCalls;
     final nextKind = kind ?? current.kind;
     final kindChanged = nextKind != current.kind;
@@ -2692,7 +2863,8 @@ class CallbookController extends ChangeNotifier {
       original: original,
       translation: translation,
     );
-    final sectionManuallyEdited = current.kind.isSection &&
+    final sectionManuallyEdited =
+        current.kind.isSection &&
         current.autoGenerated &&
         (kindChanged ||
             (startTimeMs != null && effectiveStart != current.startTimeMs) ||
@@ -2704,8 +2876,9 @@ class CallbookController extends ChangeNotifier {
       startTimeMs: startTimeMs != null ? effectiveStart : null,
       endTimeMs: endTimeMs != null || startTimeMs != null ? effectiveEnd : null,
       kind: kind,
-      autoGenerated:
-          (kindChanged || sectionManuallyEdited) ? false : current.autoGenerated,
+      autoGenerated: (kindChanged || sectionManuallyEdited)
+          ? false
+          : current.autoGenerated,
       customShout: customShout,
       alignedCalls: nextAligned,
       text: nextText,
@@ -2727,16 +2900,14 @@ class CallbookController extends ChangeNotifier {
         _areAlertsEqual(nextAlerts, _project.alerts)) {
       return;
     }
-    final isShoutOnlyEdit = startTimeMs == null &&
+    final isShoutOnlyEdit =
+        startTimeMs == null &&
         endTimeMs == null &&
         kind == null &&
         original == null &&
         translation == null &&
         customShout != null;
-    _pushUndo(
-      '编辑行内容',
-      coalesceKey: isShoutOnlyEdit ? 'shout:$lineId' : null,
-    );
+    _pushUndo('编辑行内容', coalesceKey: isShoutOnlyEdit ? 'shout:$lineId' : null);
     _setProject(_project.copyWith(lines: normalizedLines, alerts: nextAlerts));
     _refreshTimelineAfterMutation(
       forcePlaybackSync: startTimeMs != null || endTimeMs != null,
@@ -2780,12 +2951,8 @@ class CallbookController extends ChangeNotifier {
     final normalized = _normalizeProjectAlerts(
       CallProject(
         meta: _project.meta,
-        alerts: [
-          for (final a in _project.alerts) GtAlert.fromJson(a.toJson()),
-        ],
-        lines: [
-          for (final l in _project.lines) LyricLine.fromJson(l.toJson()),
-        ],
+        alerts: [for (final a in _project.alerts) GtAlert.fromJson(a.toJson())],
+        lines: [for (final l in _project.lines) LyricLine.fromJson(l.toJson())],
       ),
     );
     _undoHistory.add(
@@ -2827,9 +2994,7 @@ class CallbookController extends ChangeNotifier {
     _setProject(
       _normalizeProjectAlerts(
         _project.copyWith(
-          lines: [
-            for (final l in entry.lines!) LyricLine.fromJson(l.toJson()),
-          ],
+          lines: [for (final l in entry.lines!) LyricLine.fromJson(l.toJson())],
           alerts: [
             for (final a in (entry.alerts ?? const <GtAlert>[]))
               GtAlert.fromJson(a.toJson()),
@@ -2874,10 +3039,7 @@ class CallbookController extends ChangeNotifier {
     final merged = mergeAdjacentLyricLines(first, second);
     final nextLines = [
       for (final l in _project.lines)
-        if (l.id == first.id)
-          merged
-        else if (l.id != second.id)
-          l,
+        if (l.id == first.id) merged else if (l.id != second.id) l,
     ];
 
     final firstAlert = getAlertForLine(first.id);
@@ -2889,7 +3051,10 @@ class CallbookController extends ChangeNotifier {
       nextAlerts = [
         for (final a in _project.alerts)
           if (a.id == firstAlert.id)
-            a.copyWith(targetLineId: first.id, triggerTimeMs: merged.startTimeMs)
+            a.copyWith(
+              targetLineId: first.id,
+              triggerTimeMs: merged.startTimeMs,
+            )
           else if (a.id != secondAlert.id)
             a,
       ];
@@ -2897,7 +3062,10 @@ class CallbookController extends ChangeNotifier {
       nextAlerts = [
         for (final a in _project.alerts)
           if (a.id == secondAlert.id)
-            a.copyWith(targetLineId: first.id, triggerTimeMs: merged.startTimeMs)
+            a.copyWith(
+              targetLineId: first.id,
+              triggerTimeMs: merged.startTimeMs,
+            )
           else
             a,
       ];
@@ -2905,7 +3073,10 @@ class CallbookController extends ChangeNotifier {
       nextAlerts = [
         for (final a in _project.alerts)
           if (a.id == firstAlert.id)
-            a.copyWith(targetLineId: first.id, triggerTimeMs: merged.startTimeMs)
+            a.copyWith(
+              targetLineId: first.id,
+              triggerTimeMs: merged.startTimeMs,
+            )
           else
             a,
       ];
@@ -2940,11 +3111,9 @@ class CallbookController extends ChangeNotifier {
       setStatus('至少需要 2 个字符才能拆分');
       return false;
     }
-    final cleanSplits = splitRuneIndices
-        .where((i) => i > 0 && i < runeCount)
-        .toSet()
-        .toList()
-      ..sort();
+    final cleanSplits =
+        splitRuneIndices.where((i) => i > 0 && i < runeCount).toSet().toList()
+          ..sort();
     if (cleanSplits.isEmpty) return false;
 
     final existingIds = {for (final l in _project.lines) l.id};
@@ -2990,9 +3159,7 @@ class CallbookController extends ChangeNotifier {
     _setProject(_project.copyWith(lines: nextLines, alerts: nextAlerts));
     _refreshTimelineAfterMutation();
     schedulePersist();
-    _setStatusInternal(
-      '已将歌词拆分为 ${chunks.length} 句（可点击「撤销」恢复）',
-    );
+    _setStatusInternal('已将歌词拆分为 ${chunks.length} 句（可点击「撤销」恢复）');
     _notifyProjectChanged();
     return true;
   }
@@ -3030,10 +3197,10 @@ class CallbookController extends ChangeNotifier {
     final existing = line.alignedCalls.where(
       (c) => c.id != cueId && !(start < c.end && end > c.start),
     );
-    final normalized = normalizeAlignedCalls(
-      [...existing, nextCue],
-      originalLength,
-    );
+    final normalized = normalizeAlignedCalls([
+      ...existing,
+      nextCue,
+    ], originalLength);
     if (_areAlignedCallsEqual(normalized, line.alignedCalls)) return;
     _pushUndo('编辑词对位 Call');
     lines[idx] = line.copyWith(alignedCalls: normalized);
@@ -3138,10 +3305,10 @@ class CallbookController extends ChangeNotifier {
       endTimeMs: end,
       text: const LyricText(original: '新歌词行（点击编辑）', translation: ''),
     );
-    final normalizedLines = _normalizeLinesForInsertOrEdit(
-      [..._project.lines, newLine],
+    final normalizedLines = _normalizeLinesForInsertOrEdit([
+      ..._project.lines,
       newLine,
-    );
+    ], newLine);
     _pushUndo('添加歌词行');
     _activeLineId = newLine.id;
     _setProject(_project.copyWith(lines: normalizedLines));
@@ -3183,8 +3350,7 @@ class CallbookController extends ChangeNotifier {
       _setProject(_project.copyWith(lines: result.lines));
       if (_activeLineId != null &&
           !_project.lines.any((l) => l.id == _activeLineId)) {
-        _activeLineId =
-            result.lines.isNotEmpty ? result.lines.first.id : null;
+        _activeLineId = result.lines.isNotEmpty ? result.lines.first.id : null;
       }
       _refreshTimelineAfterMutation();
       schedulePersist();
@@ -3221,18 +3387,18 @@ class CallbookController extends ChangeNotifier {
     String? title,
     String? note,
   }) {
-    final safeKind = kind == LyricLineKind.lyric ? LyricLineKind.interlude : kind;
+    final safeKind = kind == LyricLineKind.lyric
+        ? LyricLineKind.interlude
+        : kind;
     final safeStart = math.max(0, startTimeMs);
     final safeEnd = math.max(safeStart + 1000, endTimeMs);
     final gap = safeEnd - safeStart;
-    final effectiveTitle =
-        (title != null && title.trim().isNotEmpty)
-            ? title.trim()
-            : safeKind.bracketTitle;
-    final effectiveNote =
-        (note != null && note.trim().isNotEmpty)
-            ? note.trim()
-            : buildSectionSummary(safeKind, gap);
+    final effectiveTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : safeKind.bracketTitle;
+    final effectiveNote = (note != null && note.trim().isNotEmpty)
+        ? note.trim()
+        : buildSectionSummary(safeKind, gap);
 
     final newSection = LyricLine(
       id: 'sec-manual-${safeKind.name}-${DateTime.now().millisecondsSinceEpoch}-${_project.lines.length}',
@@ -3240,16 +3406,13 @@ class CallbookController extends ChangeNotifier {
       endTimeMs: safeEnd,
       kind: safeKind,
       autoGenerated: false,
-      text: LyricText(
-        original: effectiveTitle,
-        translation: effectiveNote,
-      ),
+      text: LyricText(original: effectiveTitle, translation: effectiveNote),
     );
 
-    final nextLines = _normalizeLinesForInsertOrEdit(
-      [..._project.lines, newSection],
+    final nextLines = _normalizeLinesForInsertOrEdit([
+      ..._project.lines,
       newSection,
-    );
+    ], newSection);
 
     _pushUndo('添加段落');
     _activeLineId = newSection.id;
@@ -3287,12 +3450,12 @@ class CallbookController extends ChangeNotifier {
 
     final resolvedFirstTitle =
         (firstTitle != null && firstTitle.trim().isNotEmpty)
-            ? firstTitle.trim()
-            : target.text.original;
+        ? firstTitle.trim()
+        : target.text.original;
     final resolvedSecondTitle =
         (secondTitle != null && secondTitle.trim().isNotEmpty)
-            ? secondTitle.trim()
-            : target.kind.bracketTitle;
+        ? secondTitle.trim()
+        : target.kind.bracketTitle;
 
     final seg1 = target.copyWith(
       endTimeMs: splitTimeMs,
@@ -3343,9 +3506,7 @@ class CallbookController extends ChangeNotifier {
     _setProject(_project.copyWith(lines: nextLines));
     _refreshTimelineAfterMutation();
     schedulePersist();
-    _setStatusInternal(
-      '已将${target.kind.zhLabel}拆分为两段（可点击「撤销」恢复）',
-    );
+    _setStatusInternal('已将${target.kind.zhLabel}拆分为两段（可点击「撤销」恢复）');
     _notifyProjectChanged();
     return true;
   }
@@ -3423,12 +3584,7 @@ class CallbookController extends ChangeNotifier {
     }
 
     _pushUndo('删除行');
-    _setProject(
-      _project.copyWith(
-        lines: nextLines,
-        alerts: nextAlerts,
-      ),
-    );
+    _setProject(_project.copyWith(lines: nextLines, alerts: nextAlerts));
     if (_activeLineId == lineId) {
       _activeLineId = sortedLines.isNotEmpty ? sortedLines.first.id : null;
     }
@@ -3519,11 +3675,7 @@ class CallbookController extends ChangeNotifier {
     _notifyProjectChanged();
   }
 
-  void updateLineGtAlert(
-    String lineId, {
-    String? note,
-    int? triggerTimeMs,
-  }) {
+  void updateLineGtAlert(String lineId, {String? note, int? triggerTimeMs}) {
     final existing = getAlertForLine(lineId);
     if (existing == null) return;
     final ordered = sortedLines;
@@ -3575,8 +3727,8 @@ class CallbookController extends ChangeNotifier {
     }
     final normalizedColor =
         RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(colorHex.trim())
-            ? colorHex.trim().toUpperCase()
-            : '#EC4899';
+        ? colorHex.trim().toUpperCase()
+        : '#EC4899';
     final preset = CallPreset(
       id: 'custom-${DateTime.now().millisecondsSinceEpoch}',
       label: clean,
@@ -3621,8 +3773,8 @@ class CallbookController extends ChangeNotifier {
     final current = _customPresets[idx];
     final normalizedColor =
         RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(colorHex.trim())
-            ? colorHex.trim().toUpperCase()
-            : current.colorHex;
+        ? colorHex.trim().toUpperCase()
+        : current.colorHex;
     final updated = current.copyWith(
       label: cleanLabel,
       colorHex: normalizedColor,
@@ -3696,7 +3848,9 @@ class CallbookController extends ChangeNotifier {
         hasSyncedLyrics: true,
         hasAudioUrl: false,
         provider: QqMusicDirectClient.providerId,
-        songmid: mid.isNotEmpty ? mid : (fallbackId.isNotEmpty ? fallbackId : null),
+        songmid: mid.isNotEmpty
+            ? mid
+            : (fallbackId.isNotEmpty ? fallbackId : null),
         songid: meta.songid,
         mediaMid: meta.mediaMid,
         audioPlayability: AudioPlayability.unplayable,
@@ -3929,8 +4083,9 @@ class CallbookController extends ChangeNotifier {
     _gatewayNotifier.notifyListeners();
     notifyListeners();
     try {
-      final providerName =
-          summary.provider.isNotEmpty ? summary.provider : summary.platform;
+      final providerName = summary.provider.isNotEmpty
+          ? summary.provider
+          : summary.platform;
       TrackDetailResponse detail;
 
       if (providerName == 'netease_direct' || summary.platform == 'netease') {
@@ -4000,8 +4155,9 @@ class CallbookController extends ChangeNotifier {
       final canAttachRemoteAudio =
           detail.audioUrl.trim().isNotEmpty &&
           detail.audioPlayability == AudioPlayability.full;
-      final effectiveAudioUrl =
-          canAttachRemoteAudio ? detail.audioUrl.trim() : '';
+      final effectiveAudioUrl = canAttachRemoteAudio
+          ? detail.audioUrl.trim()
+          : '';
 
       final resolvedDurationMs = detail.track.durationMs > 0
           ? detail.track.durationMs
@@ -4010,22 +4166,22 @@ class CallbookController extends ChangeNotifier {
       final detected = detectAndMergeSections(
         rawLines,
         thresholds: _sectionThresholds,
-        totalDurationMs:
-            _knownAudioDurationMs > 0 ? _knownAudioDurationMs : null,
+        totalDurationMs: _knownAudioDurationMs > 0
+            ? _knownAudioDurationMs
+            : null,
       );
       final resolvedProvider = detail.track.provider.isNotEmpty
           ? detail.track.provider
           : providerName;
-      final resolvedSongMid =
-          (detail.track.songmid ?? '').trim().isNotEmpty
-              ? detail.track.songmid!.trim()
-              : (detail.track.platform == QqMusicDirectClient.platformId
-                    ? detail.track.id
-                    : null);
+      final resolvedSongMid = (detail.track.songmid ?? '').trim().isNotEmpty
+          ? detail.track.songmid!.trim()
+          : (detail.track.platform == QqMusicDirectClient.platformId
+                ? detail.track.id
+                : null);
       final resolvedTrackId =
           (resolvedSongMid != null && resolvedSongMid.isNotEmpty)
-              ? resolvedSongMid
-              : detail.track.id;
+          ? resolvedSongMid
+          : detail.track.id;
 
       final baseMeta = CallProjectMeta(
         title: detail.track.title,
@@ -4095,8 +4251,7 @@ class CallbookController extends ChangeNotifier {
       }
       if (isStale() || switchSeq != _sourceSwitchSeq) return;
 
-      final isQqMusic =
-          detail.track.platform == QqMusicDirectClient.platformId;
+      final isQqMusic = detail.track.platform == QqMusicDirectClient.platformId;
       final hasTranslation = detail.translatedLrc.trim().isNotEmpty;
       if (isQqMusic) {
         if (!hasTranslation) {
@@ -4199,7 +4354,9 @@ class CallbookController extends ChangeNotifier {
     final clamped = matchedBpm.clamp(30, 300);
     if (clamped != _project.meta.bpm) {
       _invalidateDownbeatAnalysis(notify: false);
-      _setProject(_project.copyWith(meta: _project.meta.copyWith(bpm: clamped)));
+      _setProject(
+        _project.copyWith(meta: _project.meta.copyWith(bpm: clamped)),
+      );
       _syncEngine();
       schedulePersist(markDirty: false);
     }
@@ -4262,8 +4419,9 @@ class CallbookController extends ChangeNotifier {
         _knownAudioDurationMs > 0 &&
         (_project.meta.platform == 'local' ||
             _project.meta.audioUrl.trim().isNotEmpty);
-    final durationForOutro =
-        hasMeasuredExternalAudio ? _knownAudioDurationMs : null;
+    final durationForOutro = hasMeasuredExternalAudio
+        ? _knownAudioDurationMs
+        : null;
     final detected = detectAndMergeSections(
       lines,
       thresholds: _sectionThresholds,
@@ -4271,8 +4429,9 @@ class CallbookController extends ChangeNotifier {
     );
     _clearTapSession(notify: false);
     _clearUndoHistory();
-    _restorableCreditLines =
-        List<LyricLine>.unmodifiable(parsed.filteredCreditLines);
+    _restorableCreditLines = List<LyricLine>.unmodifiable(
+      parsed.filteredCreditLines,
+    );
     await _audio.pause();
     await _audio.seek(0);
     _setPlayingState(false);
@@ -4303,9 +4462,7 @@ class CallbookController extends ChangeNotifier {
     _persistArchiveSession();
     schedulePersist(markDirty: false);
     final totalDetected =
-        detected.stats.intro +
-        detected.stats.interlude +
-        detected.stats.outro;
+        detected.stats.intro + detected.stats.interlude + detected.stats.outro;
     final filterNote = parsed.filteredCreditLines.isNotEmpty
         ? '（已过滤 ${parsed.filteredCreditLines.length} 行制作信息）'
         : '';
@@ -4364,7 +4521,10 @@ class CallbookController extends ChangeNotifier {
             line.copyWith(
               endTimeMs: earliestRestoredStart,
               text: line.text.copyWith(
-                translation: buildSectionSummary(LyricLineKind.intro, shrunkDur),
+                translation: buildSectionSummary(
+                  LyricLineKind.intro,
+                  shrunkDur,
+                ),
               ),
             ),
           );
@@ -4392,10 +4552,7 @@ class CallbookController extends ChangeNotifier {
     _clearTapSession(notify: false);
     _invalidateDownbeatAnalysis(notify: false);
     _knownAudioDurationMs = 0;
-    _durationMs = _computeProjectDurationMs(
-      _project,
-      knownAudioDurationMs: 0,
-    );
+    _durationMs = _computeProjectDurationMs(_project, knownAudioDurationMs: 0);
     _currentTimeMs = 0;
     _setPlayingState(false);
     try {
@@ -4669,12 +4826,13 @@ class CallbookController extends ChangeNotifier {
     final resolvedName = trimmedCustom.isNotEmpty
         ? trimmedCustom
         : (existing != null
-            ? existing.name
-            : (clonedProject.meta.title.trim().isNotEmpty
-                ? clonedProject.meta.title.trim()
-                : '未命名 Call 本'));
+              ? existing.name
+              : (clonedProject.meta.title.trim().isNotEmpty
+                    ? clonedProject.meta.title.trim()
+                    : '未命名 Call 本'));
 
     final entry = CallbookArchiveEntry(
+      folderId: existing != null ? existing.folderId : currentFolderId,
       id: existing?.id ?? 'archive-$now-${math.Random().nextInt(9999)}',
       name: resolvedName,
       createdAt: existing?.createdAt ?? now,
@@ -4698,7 +4856,7 @@ class CallbookController extends ChangeNotifier {
     _activeArchiveId = entry.id;
     _hasUnsavedChanges = false;
     _hasFetchedExternalLyrics = false;
-    unawaited(_storage.saveArchives(_archives));
+    _persistEditedArchives();
     _persistArchiveSession();
     schedulePersist(markDirty: false);
     _setStatusInternal(
@@ -4708,6 +4866,17 @@ class CallbookController extends ChangeNotifier {
     );
     _notifyArchiveChanged();
     return entry;
+  }
+
+  void _persistEditedArchives() {
+    unawaited(
+      _storage.saveArchives(_archives).catchError((Object error) {
+        if (_disposed) return;
+        _hasUnsavedChanges = true;
+        notify('存档写入失败，请检查存储目录后重试：$error', level: prism.BannerLevel.error);
+        _notifyArchiveChanged();
+      }),
+    );
   }
 
   Future<bool> switchToArchive(String archiveId) async {
@@ -4788,7 +4957,7 @@ class CallbookController extends ChangeNotifier {
           item,
     ];
     if (!updated) return false;
-    unawaited(_storage.saveArchives(_archives));
+    _persistEditedArchives();
     _setStatusInternal('已将存档重命名为「$trimmed」');
     _notifyArchiveChanged();
     return true;
@@ -4812,7 +4981,7 @@ class CallbookController extends ChangeNotifier {
       _hasUnsavedChanges = _project.lines.isNotEmpty;
       _persistArchiveSession();
     }
-    unawaited(_storage.saveArchives(_archives));
+    _persistEditedArchives();
     _setStatusInternal('已删除存档「${target.name}」');
     _notifyArchiveChanged();
     return true;
@@ -4886,7 +5055,9 @@ class CallbookController extends ChangeNotifier {
     if (_disposed) return;
     _currentBar = snap.bar;
     _currentBeatInBar = snap.beatInBar;
-    final energy = (snap.beatInBar == 1 ? 0.92 : 0.45) * (_project.meta.bpm / 200.0).clamp(0.4, 1.15);
+    final energy =
+        (snap.beatInBar == 1 ? 0.92 : 0.45) *
+        (_project.meta.bpm / 200.0).clamp(0.4, 1.15);
     _beatPulseSeries.removeAt(0);
     _beatPulseSeries.add(energy.clamp(0.12, 1.0));
     _beatSeriesRevision++;

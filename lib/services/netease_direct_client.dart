@@ -265,6 +265,61 @@ class NeteaseDirectClient {
     );
   }
 
+  Future<PlaylistSummary> fetchPlaylistTracks(
+    String playlistIdOrUrl, {
+    String cookie = '',
+  }) async {
+    final id = parsePlaylistId(playlistIdOrUrl, 'netease');
+    final data = await _postEapi(
+      '/eapi/v6/playlist/detail',
+      '/api/v6/playlist/detail',
+      {'id': id, 'n': 100000, 's': 0},
+      cookie: cookie,
+    );
+    final playlist = data['playlist'];
+    if (playlist is! Map) throw StateError('无法读取网易云歌单（${data['code']}）');
+    final songs = {
+      for (final raw
+          in (playlist['tracks'] as List? ?? [])
+              .whereType<Map<String, dynamic>>())
+        raw['id'].toString(): _songToSummary(raw),
+    };
+    final ids = [
+      for (final row
+          in (playlist['trackIds'] as List? ?? [])
+              .whereType<Map<String, dynamic>>())
+        row['id'].toString(),
+    ];
+    final missing = ids.where((id) => !songs.containsKey(id)).toList();
+    for (var i = 0; i < missing.length; i += 100) {
+      final batch = missing.skip(i).take(100);
+      final result = await _postEapi(
+        '/eapi/v3/song/detail',
+        '/api/v3/song/detail',
+        {
+          'c': jsonEncode([
+            for (final id in batch) {'id': id},
+          ]),
+        },
+        cookie: cookie,
+      );
+      for (final raw
+          in (result['songs'] as List? ?? [])
+              .whereType<Map<String, dynamic>>()) {
+        songs[raw['id'].toString()] = _songToSummary(raw);
+      }
+    }
+    if (ids.any((id) => !songs.containsKey(id))) {
+      throw StateError('部分歌单曲目详情不可用，请重试');
+    }
+    return PlaylistSummary(
+      'netease',
+      id,
+      playlist['name']?.toString() ?? '网易云歌单',
+      ids.isEmpty ? songs.values.toList() : [for (final id in ids) songs[id]!],
+    );
+  }
+
   Future<List<TrackSummary>> searchTracks(
     String query, {
     String cookie = '',
@@ -353,30 +408,26 @@ class NeteaseDirectClient {
     );
 
     final detailFuture = _postEapi(
-          '/eapi/v3/song/detail',
-          '/api/v3/song/detail',
-          <String, Object?>{
-            'c': jsonEncode([
-              <String, Object>{'id': idElement},
-            ]),
-          },
-          cookie: cookie,
-        )
-        .then<Map<String, dynamic>?>((v) => v)
-        .catchError((Object _) => null);
+      '/eapi/v3/song/detail',
+      '/api/v3/song/detail',
+      <String, Object?>{
+        'c': jsonEncode([
+          <String, Object>{'id': idElement},
+        ]),
+      },
+      cookie: cookie,
+    ).then<Map<String, dynamic>?>((v) => v).catchError((Object _) => null);
 
     final urlV1Future = _postEapi(
-          '/eapi/song/enhance/player/url/v1',
-          '/api/song/enhance/player/url/v1',
-          <String, Object?>{
-            'ids': jsonEncode([cleanId]),
-            'level': 'standard',
-            'encodeType': 'mp3',
-          },
-          cookie: cookie,
-        )
-        .then<Map<String, dynamic>?>((v) => v)
-        .catchError((Object _) => null);
+      '/eapi/song/enhance/player/url/v1',
+      '/api/song/enhance/player/url/v1',
+      <String, Object?>{
+        'ids': jsonEncode([cleanId]),
+        'level': 'standard',
+        'encodeType': 'mp3',
+      },
+      cookie: cookie,
+    ).then<Map<String, dynamic>?>((v) => v).catchError((Object _) => null);
 
     final results = await Future.wait<dynamic>([
       lyricFuture,

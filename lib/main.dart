@@ -53,10 +53,7 @@ Future<void> main() async {
 }
 
 class LiveCallStudioApp extends StatefulWidget {
-  const LiveCallStudioApp({
-    super.key,
-    required this.controller,
-  });
+  const LiveCallStudioApp({super.key, required this.controller});
 
   final CallbookController controller;
 
@@ -85,36 +82,37 @@ class _LiveCallStudioAppState extends State<LiveCallStudioApp> {
 
     return MediaQuery(
       data: mq.copyWith(disableAnimations: effectiveDisableAnimations),
-      child: PrismApp(
-        title: 'CallbookMaker',
-        debugShowCheckedModeBanner: false,
-        localizationsDelegates: const [
-          _CallbookUiLocalizationsDelegate(),
-          DefaultWidgetsLocalizations.delegate,
-        ],
-        supportedLocales: const [
-          Locale('zh', 'CN'),
-          Locale('zh'),
-        ],
-        theme: c.buildPrismTheme(Brightness.light),
-        darkTheme: c.buildPrismTheme(Brightness.dark),
-        themeMode: c.themeMode,
-        liquidGlass: effectiveLiquidGlass,
-        emojiFont: (family: 'Twemoji', pattern: _emojiPattern),
-        home: Builder(
-          builder: (innerContext) {
-            final innerMq = MediaQuery.of(innerContext);
-            final systemScale = innerMq.textScaler.scale(1.0);
-            return MediaQuery(
-              data: innerMq.copyWith(
-                textScaler: TextScaler.linear(systemScale * c.textScale),
-              ),
-              child: DefaultTextStyle(
-                style: AppTextStyle.body.of(innerContext),
-                child: HomeShell(controller: c),
-              ),
-            );
-          },
+      child: ViewScope(
+        size: mq.size,
+        isMobile: mq.size.width < 600,
+        child: PrismApp(
+          title: 'CallbookMaker',
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: const [
+            _CallbookUiLocalizationsDelegate(),
+            DefaultWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('zh', 'CN'), Locale('zh')],
+          theme: c.buildPrismTheme(Brightness.light),
+          darkTheme: c.buildPrismTheme(Brightness.dark),
+          themeMode: c.themeMode,
+          liquidGlass: effectiveLiquidGlass,
+          emojiFont: (family: 'Twemoji', pattern: _emojiPattern),
+          home: Builder(
+            builder: (innerContext) {
+              final innerMq = MediaQuery.of(innerContext);
+              final systemScale = innerMq.textScaler.scale(1.0);
+              return MediaQuery(
+                data: innerMq.copyWith(
+                  textScaler: TextScaler.linear(systemScale * c.textScale),
+                ),
+                child: DefaultTextStyle(
+                  style: AppTextStyle.body.of(innerContext),
+                  child: HomeShell(controller: c),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

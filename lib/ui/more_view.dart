@@ -16,6 +16,7 @@ import 'widgets/app_dialog.dart';
 import 'widgets/app_update_dialog.dart';
 import 'widgets/callbook_glyphs.dart';
 import 'widgets/gateway_config_panel.dart';
+import 'widgets/archive_path_dialog.dart';
 
 enum _MoreSubPage { root, gateway, theme, about }
 
@@ -70,10 +71,7 @@ class _MoreViewState extends State<MoreView> {
   Future<void> _openGithubUrl() async {
     await Clipboard.setData(const ClipboardData(text: kDeveloperGithubUrl));
     widget.controller.setStatus('已复制 GitHub 主页链接 ($kDeveloperGithubUrl)');
-    widget.controller.notify(
-      '已复制 GitHub 主页链接',
-      level: BannerLevel.success,
-    );
+    widget.controller.notify('已复制 GitHub 主页链接', level: BannerLevel.success);
 
     if (widget.onLaunchExternalUrl != null) {
       await widget.onLaunchExternalUrl!(kDeveloperGithubUrl);
@@ -121,20 +119,18 @@ class _MoreViewState extends State<MoreView> {
                 Text(
                   'CallbookMaker（Version $kAppVersion）依据 GNU GPL v3.0 自由软件开源协议发布。'
                   '你可以自由运行、研究、修改并分发本软件及其衍生版本，前提是衍生作品同样遵循 GPL v3.0 协议并公开对应源代码。',
-                  style: AppTextStyle.caption1.of(dialogCtx).copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
+                  style: AppTextStyle.caption1
+                      .of(dialogCtx)
+                      .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   'Copyright (C) 2025-2026 $kDeveloperGithubId\n'
                   'Repository License: GNU General Public License v3.0\n'
                   'This program comes with ABSOLUTELY NO WARRANTY.',
-                  style: AppTextStyle.caption2.of(dialogCtx).copyWith(
-                    color: scheme.onSurfaceVariant,
-                    height: 1.45,
-                  ),
+                  style: AppTextStyle.caption2
+                      .of(dialogCtx)
+                      .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
                 ),
               ],
             ),
@@ -237,6 +233,15 @@ class _MoreViewState extends State<MoreView> {
                     ),
                   ),
                   _MoreMenuRow(
+                    glyph: CallbookGlyphs.storagePath,
+                    iconBackground: scheme.secondaryContainer,
+                    iconColor: scheme.onSecondaryContainer,
+                    title: '存档路径',
+                    subtitle: '选择存档目录与迁移方式',
+                    shape: AppShape.none,
+                    onTap: () => showArchivePathDialog(context, c),
+                  ),
+                  _MoreMenuRow(
                     glyph: CallbookGlyphs.theme,
                     iconBackground: scheme.secondaryContainer,
                     iconColor: scheme.onSecondaryContainer,
@@ -337,10 +342,9 @@ class _MoreViewState extends State<MoreView> {
               const SizedBox(height: 6),
               Text(
                 '提示音输出补偿 (ms)：仅调整节拍器滴答声输出提前/延后量（随倍速自动换算），不影响歌曲首拍锚点与歌词进度。',
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                  height: 1.4,
-                ),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant, height: 1.4),
               ),
               const SizedBox(height: 8),
               Slider(
@@ -421,8 +425,8 @@ class _MoreViewState extends State<MoreView> {
                     label: isChecking
                         ? '检查中…'
                         : (isDownloading
-                            ? '下载中…'
-                            : (hasUpdate ? '立即查看' : '检查更新')),
+                              ? '下载中…'
+                              : (hasUpdate ? '立即查看' : '检查更新')),
                     onPressed: isChecking
                         ? null
                         : () => unawaited(_handleManualUpdateCheck(context)),
@@ -434,13 +438,15 @@ class _MoreViewState extends State<MoreView> {
                 hasUpdate
                     ? '检测到新版本 ${release.displayVersion}${c.isAvailableUpdateSkipped ? '（已跳过启动提醒）' : ''}，点击「立即查看」下载并安装。'
                     : (c.updateError ??
-                        '当前版本 ${c.appVersion} · 更新源 GitHub Releases（${c.includeBetaUpdates ? '正式版 + Beta 通道' : '正式版通道'}）'),
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: c.updateError != null
-                      ? scheme.error
-                      : scheme.onSurfaceVariant,
-                  height: 1.4,
-                ),
+                          '当前版本 ${c.appVersion} · 更新源 GitHub Releases（${c.includeBetaUpdates ? '正式版 + Beta 通道' : '正式版通道'}）'),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(
+                      color: c.updateError != null
+                          ? scheme.error
+                          : scheme.onSurfaceVariant,
+                      height: 1.4,
+                    ),
               ),
               if (c.skippedUpdateVersion != null) ...[
                 const SizedBox(height: 8),
@@ -451,9 +457,9 @@ class _MoreViewState extends State<MoreView> {
                   children: [
                     Text(
                       '已跳过版本：${c.skippedUpdateVersion}',
-                      style: AppTextStyle.caption2.of(context).copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
                     ),
                     TonalChip(
                       label: '恢复提醒',
@@ -553,231 +559,249 @@ class _MoreViewState extends State<MoreView> {
                         onTap: () => Navigator.of(context).maybePop(),
                       ),
                     ),
-                const SizedBox(height: 12),
+                    const SizedBox(height: 12),
 
-                // Upper Section (matched to reference layout: centered rounded icon + App Name + Version)
-                Center(
-                  child: Container(
-                    width: 72,
-                    height: 72,
-                    decoration: ShapeDecoration(
-                      color: scheme.surfaceContainerHigh,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        side: BorderSide(
-                          color: scheme.outlineVariant.withValues(alpha: 0.4),
+                    // Upper Section (matched to reference layout: centered rounded icon + App Name + Version)
+                    Center(
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: ShapeDecoration(
+                          color: scheme.surfaceContainerHigh,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            side: BorderSide(
+                              color: scheme.outlineVariant.withValues(
+                                alpha: 0.4,
+                              ),
+                            ),
+                          ),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Image.asset(
+                          'assets/images/icon.png',
+                          width: 72,
+                          height: 72,
+                          fit: BoxFit.cover,
                         ),
                       ),
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Image.asset(
-                      'assets/images/icon.png',
-                      width: 72,
-                      height: 72,
-                      fit: BoxFit.cover,
+                    const SizedBox(height: 16),
+                    Text(
+                      kAppDisplayName,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyle.title1
+                          .of(context, emphasized: true)
+                          .copyWith(color: scheme.onSurface),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  kAppDisplayName,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyle.title1
-                      .of(context, emphasized: true)
-                      .copyWith(color: scheme.onSurface),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Version $kAppVersion',
-                  textAlign: TextAlign.center,
-                  style: AppTextStyle.subheadline.of(context).copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(height: 24),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Version $kAppVersion',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyle.subheadline
+                          .of(context)
+                          .copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                    ),
+                    const SizedBox(height: 24),
 
-                // Middle Section: Developer Info & GitHub Link (grouped card with aligned hover bounds)
-                Card(
-                  inert: true,
-                  radius: AppTokens.radiusCard,
-                  padding: EdgeInsets.zero,
-                  child: ClipRSuperellipse(
-                    borderRadius: AppTokens.radiusCardBorder,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 14,
-                          ),
-                          child: Row(
-                            children: [
-                              ClipOval(
-                                child: Image.network(
-                                  kDeveloperGithubAvatarUrl,
-                                  width: 44,
-                                  height: 44,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
-                                    width: 44,
-                                    height: 44,
-                                    color: scheme.primaryContainer,
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      'LZ',
-                                      style: AppTextStyle.subheadline
-                                          .of(context, emphasized: true)
-                                          .copyWith(
-                                            color: scheme.onPrimaryContainer,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '开发者',
-                                      style: AppTextStyle.caption1
-                                          .of(context)
-                                          .copyWith(
-                                            color: scheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      kDeveloperGithubId,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyle.subheadline
-                                          .of(context, emphasized: true)
-                                          .copyWith(color: scheme.onSurface),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: ShapeDecoration(
-                                  color: scheme.surfaceContainerHigh,
-                                  shape: AppShape.full,
-                                ),
-                                child: Text(
-                                  'GitHub',
-                                  style: AppTextStyle.caption2
-                                      .of(context, emphasized: true)
-                                      .copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Container(
-                            height: 1,
-                            color: scheme.outlineVariant.withValues(
-                              alpha: 0.35,
-                            ),
-                          ),
-                        ),
-                        Semantics(
-                          button: true,
-                          label: '打开 GitHub 主页 $kDeveloperGithubUrl',
-                          child: PressSurface(
-                            fill: const Color(0x00000000),
-                            shape: AppShape.vertical(
-                              top: AppCorner.none,
-                              bottom: AppTokens.radiusCard,
-                            ),
-                            tapTarget: AppTokens.minTapTargetSize,
-                            onPressed: _openGithubUrl,
-                            child: ListRow(
+                    // Middle Section: Developer Info & GitHub Link (grouped card with aligned hover bounds)
+                    Card(
+                      inert: true,
+                      radius: AppTokens.radiusCard,
+                      padding: EdgeInsets.zero,
+                      child: ClipRSuperellipse(
+                        borderRadius: AppTokens.radiusCardBorder,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 14,
                               ),
-                              title: const Text('GitHub 主页'),
-                              subtitle: Text(
-                                kDeveloperGithubUrl,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyle.caption1
-                                    .of(context)
-                                    .copyWith(color: scheme.primary),
-                              ),
-                              trailing: GlyphIcon(
-                                Glyphs.chevronForward,
-                                size: 16,
-                                color: scheme.onSurfaceVariant,
+                              child: Row(
+                                children: [
+                                  ClipOval(
+                                    child: Image.network(
+                                      kDeveloperGithubAvatarUrl,
+                                      width: 44,
+                                      height: 44,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => Container(
+                                        width: 44,
+                                        height: 44,
+                                        color: scheme.primaryContainer,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          'LZ',
+                                          style: AppTextStyle.subheadline
+                                              .of(context, emphasized: true)
+                                              .copyWith(
+                                                color:
+                                                    scheme.onPrimaryContainer,
+                                              ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '开发者',
+                                          style: AppTextStyle.caption1
+                                              .of(context)
+                                              .copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          kDeveloperGithubId,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyle.subheadline
+                                              .of(context, emphasized: true)
+                                              .copyWith(
+                                                color: scheme.onSurface,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: ShapeDecoration(
+                                      color: scheme.surfaceContainerHigh,
+                                      shape: AppShape.full,
+                                    ),
+                                    child: Text(
+                                      'GitHub',
+                                      style: AppTextStyle.caption2
+                                          .of(context, emphasized: true)
+                                          .copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Container(
+                                height: 1,
+                                color: scheme.outlineVariant.withValues(
+                                  alpha: 0.35,
+                                ),
+                              ),
+                            ),
+                            Semantics(
+                              button: true,
+                              label: '打开 GitHub 主页 $kDeveloperGithubUrl',
+                              child: PressSurface(
+                                fill: const Color(0x00000000),
+                                shape: AppShape.vertical(
+                                  top: AppCorner.none,
+                                  bottom: AppTokens.radiusCard,
+                                ),
+                                tapTarget: AppTokens.minTapTargetSize,
+                                onPressed: _openGithubUrl,
+                                child: ListRow(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  title: const Text('GitHub 主页'),
+                                  subtitle: Text(
+                                    kDeveloperGithubUrl,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppTextStyle.caption1
+                                        .of(context)
+                                        .copyWith(color: scheme.primary),
+                                  ),
+                                  trailing: GlyphIcon(
+                                    Glyphs.chevronForward,
+                                    size: 16,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildAppUpdateCard(context, widget.controller, scheme),
+
+                    const Expanded(child: SizedBox(height: 28)),
+
+                    // Bottom Section: Current App Version + Open Source License
+                    Center(
+                      child: Semantics(
+                        button: true,
+                        label: '查看 $kAppLicenseName 开源协议',
+                        child: PressSurface(
+                          fill: const Color(0x00000000),
+                          shape: AppShape.sm,
+                          tapTarget: AppTokens.minTapTargetSize,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          onPressed: () => _showLicenseDialog(context),
+                          child: Text(
+                            '《$kAppLicenseName 开源协议》',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyle.caption1
+                                .of(context, emphasized: true)
+                                .copyWith(color: scheme.primary),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _buildAppUpdateCard(context, widget.controller, scheme),
-
-                const Expanded(child: SizedBox(height: 28)),
-
-                // Bottom Section: Current App Version + Open Source License
-                Center(
-                  child: Semantics(
-                    button: true,
-                    label: '查看 $kAppLicenseName 开源协议',
-                    child: PressSurface(
-                      fill: const Color(0x00000000),
-                      shape: AppShape.sm,
-                      tapTarget: AppTokens.minTapTargetSize,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      onPressed: () => _showLicenseDialog(context),
-                      child: Text(
-                        '《$kAppLicenseName 开源协议》',
-                        textAlign: TextAlign.center,
-                        style: AppTextStyle.caption1
-                            .of(context, emphasized: true)
-                            .copyWith(color: scheme.primary),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '当前版本 Version $kAppVersion · 遵循 $kAppLicenseName 开源协议',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(
+                            color: scheme.onSurfaceVariant,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'LingZhong · CallbookMaker',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.8,
+                            ),
+                          ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '当前版本 Version $kAppVersion · 遵循 $kAppLicenseName 开源协议',
-                  textAlign: TextAlign.center,
-                  style: AppTextStyle.caption2.of(context).copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'LingZhong · CallbookMaker',
-                  textAlign: TextAlign.center,
-                  style: AppTextStyle.caption2.of(context).copyWith(
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
-      ],
-    ),
       ),
     );
   }
@@ -859,10 +883,7 @@ class _MoreMenuRow extends StatelessWidget {
 }
 
 class _BackChevronButton extends StatelessWidget {
-  const _BackChevronButton({
-    required this.semanticLabel,
-    required this.onTap,
-  });
+  const _BackChevronButton({required this.semanticLabel, required this.onTap});
 
   final String semanticLabel;
   final VoidCallback onTap;
@@ -877,11 +898,7 @@ class _BackChevronButton extends StatelessWidget {
       excludeSemantics: true,
       child: IconButton(
         tooltip: semanticLabel,
-        icon: GlyphIcon(
-          Glyphs.chevronBack,
-          size: 18,
-          color: scheme.onSurface,
-        ),
+        icon: GlyphIcon(Glyphs.chevronBack, size: 18, color: scheme.onSurface),
         style: ButtonStyle(
           backgroundColor: WidgetStatePropertyAll(
             scheme.surfaceContainerHigh.withValues(alpha: 0.55),
@@ -928,9 +945,9 @@ class _MoreSwitchRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),

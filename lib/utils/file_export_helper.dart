@@ -32,7 +32,7 @@ double computeSafePngPixelRatio({
   ratio = math.min(ratio, widthCap);
   ratio = math.min(ratio, heightCap);
   ratio = math.min(ratio, areaCap);
-  return ratio.clamp(0.25, preferredRatio).toDouble();
+  return ratio;
 }
 
 class SaveBytesResult {
@@ -47,13 +47,14 @@ class SaveBytesResult {
   final bool usedFallback;
 }
 
-typedef SaveFilePickerFn = Future<String?> Function({
-  required String dialogTitle,
-  required String fileName,
-  required List<String> allowedExtensions,
-  Uint8List? bytes,
-  bool lockParentWindow,
-});
+typedef SaveFilePickerFn =
+    Future<String?> Function({
+      required String dialogTitle,
+      required String fileName,
+      required List<String> allowedExtensions,
+      Uint8List? bytes,
+      bool lockParentWindow,
+    });
 
 typedef WriteBytesFn = Future<void> Function(String path, Uint8List bytes);
 typedef TempDirPathFn = Future<String> Function();
@@ -94,7 +95,9 @@ String _ensureFileExtension(String rawPath, List<String> allowedExtensions) {
   if (allowedExtensions.isEmpty) return trimmed;
   final lower = trimmed.toLowerCase();
   for (final ext in allowedExtensions) {
-    final normalized = ext.startsWith('.') ? ext.toLowerCase() : '.${ext.toLowerCase()}';
+    final normalized = ext.startsWith('.')
+        ? ext.toLowerCase()
+        : '.${ext.toLowerCase()}';
     if (lower.endsWith(normalized)) {
       return trimmed;
     }
@@ -127,10 +130,9 @@ Future<SaveBytesResult> saveBytesToUserLocation({
   final sharer = shareFile ?? _defaultShareFile;
 
   final isWeb = isWebOverride ?? AppPlatform.isWeb;
-  final isWidgetTest = isWidgetTestOverride ??
-      (!isWeb &&
-          saveFilePicker == null &&
-          AppPlatform.isWidgetTest);
+  final isWidgetTest =
+      isWidgetTestOverride ??
+      (!isWeb && saveFilePicker == null && AppPlatform.isWidgetTest);
 
   if (isWeb) {
     await picker(

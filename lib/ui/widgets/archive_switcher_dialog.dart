@@ -20,54 +20,48 @@ Future<bool> confirmArchiveSaveIfNeeded(
   }
 
   final scheme = context.colorScheme;
-  final currentName = controller.activeArchiveEntry?.name ??
+  final currentName =
+      controller.activeArchiveEntry?.name ??
       (controller.project.meta.title.trim().isNotEmpty
           ? controller.project.meta.title.trim()
           : '当前 Call 本');
   final reasonHint = controller.hasFetchedExternalLyrics
       ? '你已拉取/导入「$currentName」的歌词，尚未保存至 Call 本存档。'
       : '当前 Call 本「$currentName」包含尚未保存至存档的修改。';
-  final targetHint =
-      targetLabel != null && targetLabel.trim().isNotEmpty
-          ? '（目标：$targetLabel）'
-          : '';
+  final targetHint = targetLabel != null && targetLabel.trim().isNotEmpty
+      ? '（目标：$targetLabel）'
+      : '';
 
   final decision = await showAppDialog<_ArchiveSaveDecision>(
     context: context,
     builder: (dialogCtx) => AlertDialog(
-        title: '保存当前 Call 本再$actionLabel？',
-        actions: [
-          TextButton(
-            onPressed: () =>
-                Navigator.of(dialogCtx).pop(_ArchiveSaveDecision.cancel),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(
-              _ArchiveSaveDecision.discardAndContinue,
-            ),
-            child: Text(
-              '不保存替换',
-              style: TextStyle(color: scheme.error),
-            ),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(
-              _ArchiveSaveDecision.saveAndContinue,
-            ),
-            child: Text(
-              controller.activeArchiveId != null ? '更新并继续' : '保存并继续',
-            ),
-          ),
-        ],
-        child: Text(
-          '$reasonHint在$actionLabel$targetHint之前，是否先将当前 Call 本存入存档？',
-          style: AppTextStyle.subheadline.of(dialogCtx).copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+      title: '保存当前 Call 本再$actionLabel？',
+      actions: [
+        TextButton(
+          onPressed: () =>
+              Navigator.of(dialogCtx).pop(_ArchiveSaveDecision.cancel),
+          child: const Text('取消'),
         ),
+        TextButton(
+          onPressed: () => Navigator.of(
+            dialogCtx,
+          ).pop(_ArchiveSaveDecision.discardAndContinue),
+          child: Text('不保存替换', style: TextStyle(color: scheme.error)),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(dialogCtx).pop(_ArchiveSaveDecision.saveAndContinue),
+          child: Text(controller.activeArchiveId != null ? '更新并继续' : '保存并继续'),
+        ),
+      ],
+      child: Text(
+        '$reasonHint在$actionLabel$targetHint之前，是否先将当前 Call 本存入存档？',
+        style: AppTextStyle.subheadline
+            .of(dialogCtx)
+            .copyWith(color: scheme.onSurfaceVariant),
       ),
-    );
+    ),
+  );
 
   if (decision == _ArchiveSaveDecision.saveAndContinue) {
     controller.saveCurrentToArchive();
@@ -136,6 +130,7 @@ class _ArchiveQuickSwitchContentState
     return title.isNotEmpty ? title : '未命名 Call 本';
   }
 
+  String? _filter;
   bool _isSwitching = false;
 
   Future<void> _handleSwitch(
@@ -189,17 +184,14 @@ class _ArchiveQuickSwitchContentState
             ),
             TextButton(
               onPressed: () => Navigator.of(confirmCtx).pop(true),
-              child: Text(
-                '删除存档',
-                style: TextStyle(color: scheme.error),
-              ),
+              child: Text('删除存档', style: TextStyle(color: scheme.error)),
             ),
           ],
           child: Text(
             '确定要删除存档「${entry.name}」吗？该操作不可撤销。',
-            style: AppTextStyle.subheadline.of(confirmCtx).copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.subheadline
+                .of(confirmCtx)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
       ),
@@ -217,13 +209,15 @@ class _ArchiveQuickSwitchContentState
       builder: (ctx, _) {
         final scheme = ctx.colorScheme;
         final currentLabel = _currentLabel(c);
-        final archives = c.sortedArchives;
+        final archives = c.sortedArchives
+            .where((e) => _filter == null || e.folderId == _filter)
+            .toList();
         final isSynced = c.activeArchiveId != null && !c.hasUnsavedChanges;
         final statusText = isSynced
             ? '已同步存档'
             : (c.activeArchiveId != null
-                ? '有未保存更改'
-                : (c.needsSavePromptBeforeSwitch ? '待归档' : '示例工程'));
+                  ? '有未保存更改'
+                  : (c.needsSavePromptBeforeSwitch ? '待归档' : '示例工程'));
 
         return AlertDialog(
           title: 'Call 本存档快捷切换',
@@ -277,8 +271,8 @@ class _ArchiveQuickSwitchContentState
                               color: isSynced
                                   ? scheme.successContainer
                                   : (c.needsSavePromptBeforeSwitch
-                                      ? scheme.warningContainer
-                                      : scheme.surface),
+                                        ? scheme.warningContainer
+                                        : scheme.surface),
                               shape: AppShape.full,
                             ),
                             child: Text(
@@ -289,8 +283,8 @@ class _ArchiveQuickSwitchContentState
                                     color: isSynced
                                         ? scheme.onSuccessContainer
                                         : (c.needsSavePromptBeforeSwitch
-                                            ? scheme.onWarningContainer
-                                            : scheme.onSurfaceVariant),
+                                              ? scheme.onWarningContainer
+                                              : scheme.onSurfaceVariant),
                                   ),
                             ),
                           ),
@@ -299,9 +293,9 @@ class _ArchiveQuickSwitchContentState
                       const SizedBox(height: 4),
                       Text(
                         '${c.project.lines.length} 行歌词 · ${c.project.alerts.length} 条 GT 警报 · 共 ${archives.length} 个已存工程',
-                        style: AppTextStyle.caption1.of(ctx).copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.caption1
+                            .of(ctx)
+                            .copyWith(color: scheme.onSurfaceVariant),
                       ),
                       const SizedBox(height: 10),
                       if (!_saveAsMode)
@@ -345,7 +339,8 @@ class _ArchiveQuickSwitchContentState
                               color: scheme.primary,
                               foregroundColor: scheme.onPrimary,
                               onPressed: () {
-                                final targetName = _saveAsCtrl.text.trim().isEmpty
+                                final targetName =
+                                    _saveAsCtrl.text.trim().isEmpty
                                     ? '$currentLabel (副本)'
                                     : _saveAsCtrl.text.trim();
                                 c.saveCurrentToArchive(
@@ -369,6 +364,19 @@ class _ArchiveQuickSwitchContentState
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (c.folders.isNotEmpty)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final f in <CallbookFolder?>[null, ...c.folders])
+                          TextButton(
+                            onPressed: () => setState(() => _filter = f?.id),
+                            child: Text(f?.name ?? '全部存档'),
+                          ),
+                      ],
+                    ),
+                  ),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 300),
                   child: archives.isEmpty
@@ -384,9 +392,9 @@ class _ArchiveQuickSwitchContentState
                           child: Text(
                             '暂无已保存的 Call 本存档。点击上方「保存到存档」，或在拉取新曲目歌词触发提示时选择保存，即可在这里快捷切换。',
                             textAlign: TextAlign.center,
-                            style: AppTextStyle.caption1.of(ctx).copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
+                            style: AppTextStyle.caption1
+                                .of(ctx)
+                                .copyWith(color: scheme.onSurfaceVariant),
                           ),
                         )
                       : ListView.separated(
@@ -458,7 +466,8 @@ class _ArchiveQuickSwitchContentState
                                           children: [
                                             Expanded(
                                               child: GestureDetector(
-                                                behavior: HitTestBehavior.opaque,
+                                                behavior:
+                                                    HitTestBehavior.opaque,
                                                 onTap: () =>
                                                     _handleSwitch(c, entry),
                                                 child: Column(
@@ -487,24 +496,37 @@ class _ArchiveQuickSwitchContentState
                                                                 ),
                                                           ),
                                                         ),
+                                                        if (entry.folderId !=
+                                                            null)
+                                                          Flexible(
+                                                            child: Text(
+                                                              c.folderName(
+                                                                entry.folderId,
+                                                              ),
+                                                              maxLines: 1,
+                                                              overflow:
+                                                                  TextOverflow
+                                                                      .ellipsis,
+                                                            ),
+                                                          ),
                                                         if (isCurrent) ...[
                                                           const SizedBox(
                                                             width: 6,
                                                           ),
                                                           Container(
                                                             padding:
-                                                                const EdgeInsets
-                                                                    .symmetric(
-                                                              horizontal: 6,
-                                                              vertical: 2,
-                                                            ),
+                                                                const EdgeInsets.symmetric(
+                                                                  horizontal: 6,
+                                                                  vertical: 2,
+                                                                ),
                                                             decoration:
                                                                 ShapeDecoration(
-                                                              color:
-                                                                  scheme.primary,
-                                                              shape:
-                                                                  AppShape.full,
-                                                            ),
+                                                                  color: scheme
+                                                                      .primary,
+                                                                  shape:
+                                                                      AppShape
+                                                                          .full,
+                                                                ),
                                                             child: Text(
                                                               '当前',
                                                               style: AppTextStyle
@@ -563,7 +585,8 @@ class _ArchiveQuickSwitchContentState
                                             ),
                                             TonalChip(
                                               label: '重命名',
-                                              color: scheme.surfaceContainerHigh,
+                                              color:
+                                                  scheme.surfaceContainerHigh,
                                               foregroundColor: scheme.onSurface,
                                               onPressed: () {
                                                 _renameCtrl.text = entry.name;

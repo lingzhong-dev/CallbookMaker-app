@@ -19,11 +19,7 @@ enum QqMusicErrorKind {
 }
 
 class QqMusicApiException implements Exception {
-  const QqMusicApiException(
-    this.kind,
-    this.message, {
-    this.retryable = false,
-  });
+  const QqMusicApiException(this.kind, this.message, {this.retryable = false});
 
   final QqMusicErrorKind kind;
   final String message;
@@ -161,9 +157,7 @@ class QqMusicDirectClient {
       try {
         return await action();
       } on QqMusicApiException catch (err) {
-        if (err.retryable &&
-            attempt < _maxRetries &&
-            !_disposed) {
+        if (err.retryable && attempt < _maxRetries && !_disposed) {
           attempt++;
           if (_retryDelay > Duration.zero) {
             await Future<void>.delayed(_retryDelay);
@@ -270,6 +264,98 @@ class QqMusicDirectClient {
       mediaMid: mediaMid,
       audioPlayability: playability,
     );
+  }
+
+  Future<PlaylistSummary> fetchPlaylistTracks(
+    String disstidOrUrl, {
+    String cookie = '',
+  }) async {
+    final id = parsePlaylistId(disstidOrUrl, 'qqmusic');
+    return _executeWithRetry(() async {
+      final uri = Uri.https(
+        'c.y.qq.com',
+        '/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg',
+        {
+          'disstid': id,
+          'type': '1',
+          'json': '1',
+          'utf8': '1',
+          'format': 'json',
+          'onlysong': '0',
+        },
+      );
+      final resp = await _http
+          .get(
+            uri,
+            headers: {
+              ..._defaultHeaders,
+              if (cookie.trim().isNotEmpty) 'Cookie': cookie,
+            },
+          )
+          .timeout(_requestTimeout);
+      if (resp.statusCode != 200) {
+        throw http.ClientException('歌单请求失败 HTTP ${resp.statusCode}', uri);
+      }
+      final data = _decodeJsonOrJsonp(resp.bodyBytes);
+      final cd = data is Map ? (data['cdlist'] as List?)?.firstOrNull : null;
+      if (cd is! Map || cd['songlist'] is! List) {
+        throw const FormatException('QQ 音乐歌单不可用');
+      }
+      final tracks = (cd['songlist'] as List)
+          .map(_mapSongItemToSummary)
+          .whereType<TrackSummary>()
+          .toList();
+      final total = _parseInt(cd['songnum']) ?? tracks.length;
+      while (tracks.length < total) {
+        final page = await _http
+            .post(
+              Uri.parse(_lyricUrl),
+              headers: {
+                ..._defaultHeaders,
+                'Content-Type': 'application/json',
+                if (cookie.isNotEmpty) 'Cookie': normalizeQqMusicCookie(cookie),
+              },
+              body: jsonEncode({
+                'playlist': {
+                  'module': 'music.srfDissInfo.aiDissInfo',
+                  'method': 'uniform_get_Dissinfo',
+                  'param': {
+                    'disstid': int.parse(id),
+                    'song_begin': tracks.length,
+                    'song_num': 100,
+                    'onlysonglist': 1,
+                  },
+                },
+              }),
+            )
+            .timeout(_requestTimeout);
+        if (page.statusCode != 200) {
+          throw http.ClientException('歌单分页请求失败 HTTP ${page.statusCode}');
+        }
+        final payload = _decodeJsonOrJsonp(page.bodyBytes);
+        final group = payload is Map ? payload['playlist'] : null;
+        final body = group is Map ? group['data'] : null;
+        final rows = body is Map ? body['songlist'] : null;
+        final seen = {for (final t in tracks) t.id};
+        final next = rows is List
+            ? rows
+                  .map(_mapSongItemToSummary)
+                  .whereType<TrackSummary>()
+                  .where((t) => seen.add(t.id))
+                  .toList()
+            : <TrackSummary>[];
+        if (next.isEmpty) {
+          throw const FormatException('QQ 音乐返回了不完整的歌单');
+        }
+        tracks.addAll(next);
+      }
+      return PlaylistSummary(
+        platformId,
+        id,
+        cd['dissname']?.toString() ?? 'QQ 音乐歌单',
+        tracks,
+      );
+    });
   }
 
   /// Searches QQ Music catalog explicitly without triggering preview audio.
@@ -426,10 +512,7 @@ class QqMusicDirectClient {
     });
   }
 
-  static String _decodeStrictBase64Utf8(
-    String raw, {
-    required String label,
-  }) {
+  static String _decodeStrictBase64Utf8(String raw, {required String label}) {
     final compact = raw.replaceAll(RegExp(r'\s+'), '');
     if (compact.isEmpty) return '';
     try {
@@ -658,11 +741,7 @@ class QqMusicDirectClient {
     try {
       return await _executeWithRetry<QqMusicAudioResolution>(() async {
         final body = jsonEncode(<String, Object?>{
-          'comm': <String, Object?>{
-            'ct': 24,
-            'cv': 0,
-            'uin': uin,
-          },
+          'comm': <String, Object?>{'ct': 24, 'cv': 0, 'uin': uin},
           'req_0': <String, Object?>{
             'module': 'vkey.GetVkeyServer',
             'method': 'CgiGetVkey',
@@ -765,7 +844,8 @@ class QqMusicDirectClient {
         if (sipBase.isEmpty) {
           sipBase = 'https://aqqmusic.tc.qq.com/';
         }
-        final resolvedUrl = purl.startsWith('http://') || purl.startsWith('https://')
+        final resolvedUrl =
+            purl.startsWith('http://') || purl.startsWith('https://')
             ? (purl.startsWith('http://')
                   ? 'https://${purl.substring('http://'.length)}'
                   : purl)
@@ -786,10 +866,7 @@ class QqMusicDirectClient {
 
   /// Fetches official track BPM from QQ Music `get_song_detail_yqq` metadata.
   /// Returns `null` cleanly if unavailable or outside valid musical range.
-  Future<int?> fetchSongBpm({
-    required String songmid,
-    int? songid,
-  }) async {
+  Future<int?> fetchSongBpm({required String songmid, int? songid}) async {
     final cleanMid = songmid.trim();
     if ((cleanMid.isEmpty && songid == null) || _vkeyUrl.isEmpty) {
       return null;
@@ -917,10 +994,12 @@ class QqMusicDirectClient {
       } else if (targetBaseNorm.isNotEmpty && candBaseNorm == targetBaseNorm) {
         score += 48;
       } else {
-        final longer =
-            candNorm.length >= targetNorm.length ? candNorm : targetNorm;
-        final shorter =
-            candNorm.length < targetNorm.length ? candNorm : targetNorm;
+        final longer = candNorm.length >= targetNorm.length
+            ? candNorm
+            : targetNorm;
+        final shorter = candNorm.length < targetNorm.length
+            ? candNorm
+            : targetNorm;
         if (longer.contains(shorter) &&
             shorter.length / longer.length >= 0.65) {
           score += 28;
@@ -1031,7 +1110,8 @@ class QqMusicDirectClient {
         trackId.trim();
     final resolvedSongId = songid ?? fallbackSummary?.songid;
     final resolvedMediaMid =
-        _nonEmptyTrimmed(mediaMid) ?? _nonEmptyTrimmed(fallbackSummary?.mediaMid);
+        _nonEmptyTrimmed(mediaMid) ??
+        _nonEmptyTrimmed(fallbackSummary?.mediaMid);
 
     if (resolvedMid.isEmpty && resolvedSongId == null) {
       throw const QqMusicApiException(

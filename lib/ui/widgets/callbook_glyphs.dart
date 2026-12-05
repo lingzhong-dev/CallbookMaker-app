@@ -14,6 +14,37 @@ abstract final class CallbookGlyphs {
     0xf162,
     fontFamily: 'MaterialIcons',
   );
+  static const folder = prism.Glyph([
+    prism.GlyphPath('M3 7 L3 5 L9 5 L11 7 L21 7 L21 19 L3 19 Z'),
+  ]);
+  static const newFolder = prism.Glyph([
+    prism.GlyphPath(
+      'M3 7 L3 5 L9 5 L11 7 L21 7 L21 19 L3 19 Z M12 10 L12 16 M9 13 L15 13',
+    ),
+  ]);
+  static const moveFolder = prism.Glyph([
+    prism.GlyphPath(
+      'M3 7 L3 5 L9 5 L11 7 L21 7 L21 19 L3 19 Z M7 13 L16 13 M13 10 L16 13 L13 16',
+    ),
+  ]);
+  static const storagePath = prism.Glyph([
+    prism.GlyphPath('M5 4 L19 4 L22 18 L2 18 Z M4 14 L20 14 M6 16 L9 16'),
+  ]);
+  static const multiSelect = prism.Glyph([
+    prism.GlyphPath(
+      'M3 6 L5 8 L9 4 M11 6 L21 6 M3 15 L5 17 L9 13 M11 15 L21 15',
+    ),
+  ]);
+  static const playlistImport = prism.Glyph([
+    prism.GlyphPath(
+      'M3 5 L17 5 M3 10 L14 10 M3 15 L9 15 M17 11 L17 21 M13 17 L17 21 L21 17',
+    ),
+  ]);
+  static const batchExport = prism.Glyph([
+    prism.GlyphPath(
+      'M4 4 L19 4 L19 20 L4 20 Z M10 5 L13 5 L13 8 L10 8 L10 11 L13 11 L13 14 L10 14 M10 16 L13 16 L13 18 L10 18 Z',
+    ),
+  ]);
   static const dashboard = prism.Glyph([
     prism.GlyphBox(3.5, 3.5, 10.5, 11.5, 2),
     prism.GlyphBox(13.5, 3.5, 20.5, 9.5, 2),
@@ -31,7 +62,13 @@ abstract final class CallbookGlyphs {
       prism.GlyphVertex(7.5, 12.5),
       prism.GlyphVertex(14.5, 12.5),
     ], role: prism.GlyphRole.detail),
-    prism.GlyphCircle(15.5, 16.0, 1.5, role: prism.GlyphRole.detail, solid: true),
+    prism.GlyphCircle(
+      15.5,
+      16.0,
+      1.5,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
   ]);
 
   static const exportCard = prism.Glyph([
@@ -56,9 +93,27 @@ abstract final class CallbookGlyphs {
   static const theme = prism.Glyph([
     prism.GlyphCircle(12, 12, 8.8),
     prism.GlyphCircle(9.0, 9.5, 1.3, role: prism.GlyphRole.detail, solid: true),
-    prism.GlyphCircle(14.8, 9.5, 1.3, role: prism.GlyphRole.detail, solid: true),
-    prism.GlyphCircle(8.5, 14.2, 1.3, role: prism.GlyphRole.detail, solid: true),
-    prism.GlyphCircle(14.8, 14.5, 1.8, role: prism.GlyphRole.detail, solid: true),
+    prism.GlyphCircle(
+      14.8,
+      9.5,
+      1.3,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
+    prism.GlyphCircle(
+      8.5,
+      14.2,
+      1.3,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
+    prism.GlyphCircle(
+      14.8,
+      14.5,
+      1.8,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
   ]);
 
   static const play = prism.Glyph([
@@ -68,9 +123,7 @@ abstract final class CallbookGlyphs {
     ),
   ]);
 
-  static const stop = prism.Glyph([
-    prism.GlyphBox(6.8, 6.8, 17.2, 17.2, 2.6),
-  ]);
+  static const stop = prism.Glyph([prism.GlyphBox(6.8, 6.8, 17.2, 17.2, 2.6)]);
 
   static const musicNote = prism.Glyph([
     prism.GlyphCircle(8.2, 17.5, 2.6),
@@ -170,7 +223,13 @@ abstract final class CallbookGlyphs {
 
   static const info = prism.Glyph([
     prism.GlyphCircle(12.0, 12.0, 8.8),
-    prism.GlyphCircle(12.0, 8.0, 1.1, role: prism.GlyphRole.detail, solid: true),
+    prism.GlyphCircle(
+      12.0,
+      8.0,
+      1.1,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
     prism.GlyphPolyline([
       prism.GlyphVertex(12.0, 11.0),
       prism.GlyphVertex(12.0, 16.6),
@@ -209,7 +268,13 @@ abstract final class CallbookGlyphs {
 
   static const currentLine = prism.Glyph([
     prism.GlyphCircle(12.0, 12.0, 7.2),
-    prism.GlyphCircle(12.0, 12.0, 2.2, role: prism.GlyphRole.detail, solid: true),
+    prism.GlyphCircle(
+      12.0,
+      12.0,
+      2.2,
+      role: prism.GlyphRole.detail,
+      solid: true,
+    ),
     prism.GlyphPolyline([
       prism.GlyphVertex(12.0, 2.5),
       prism.GlyphVertex(12.0, 5.0),

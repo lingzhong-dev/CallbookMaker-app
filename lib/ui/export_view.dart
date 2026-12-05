@@ -20,8 +20,10 @@ import '../utils/color_parser.dart';
 import '../utils/file_export_helper.dart';
 import '../utils/lrc_ruby_parser.dart';
 import '../utils/xlsx_export.dart';
+import '../utils/plain_text_export.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/app_dialog.dart';
+import 'widgets/batch_panels.dart';
 import 'widgets/archive_switcher_dialog.dart';
 import 'widgets/call_badge_pill.dart';
 import 'widgets/callbook_glyphs.dart';
@@ -36,7 +38,7 @@ class ExportView extends StatefulWidget {
 
   final CallbookController controller;
   final Future<String?> Function(String fileName, Uint8List bytes)?
-      jsonFileExporter;
+  jsonFileExporter;
 
   @override
   State<ExportView> createState() => _ExportViewState();
@@ -81,10 +83,7 @@ class _ExportViewState extends State<ExportView> {
     if (path == null || path.trim().isEmpty) return;
     if (AppPlatform.isWidgetTest) return;
     try {
-      await launchUrl(
-        Uri.file(path),
-        mode: LaunchMode.externalApplication,
-      );
+      await launchUrl(Uri.file(path), mode: LaunchMode.externalApplication);
     } catch (_) {
       widget.controller.notify('无法自动打开文件：$path', level: BannerLevel.warning);
     }
@@ -93,26 +92,28 @@ class _ExportViewState extends State<ExportView> {
   Future<bool> _promptEditorInfoBeforeExport({String? formatBadge}) async {
     final c = widget.controller;
     final meta = c.project.meta;
-    final res = await showAppDialog<
-        ({
-          String editorName,
-          String editorNote,
-          String composer,
-          String lyricist,
-          String arranger,
-          String mixer,
-          String vocalist,
-          String supportColor,
-          bool showTuner,
-          String tuner,
-        })>(
-      context: context,
-      builder: (_) => _ExportEditorInfoDialog(
-        initialMeta: meta,
-        seedColor: c.seedColor,
-        formatBadge: formatBadge,
-      ),
-    );
+    final res =
+        await showAppDialog<
+          ({
+            String editorName,
+            String editorNote,
+            String composer,
+            String lyricist,
+            String arranger,
+            String mixer,
+            String vocalist,
+            String supportColor,
+            bool showTuner,
+            String tuner,
+          })
+        >(
+          context: context,
+          builder: (_) => _ExportEditorInfoDialog(
+            initialMeta: meta,
+            seedColor: c.seedColor,
+            formatBadge: formatBadge,
+          ),
+        );
     if (res == null || !mounted) return false;
     c.updateMeta(
       editorName: res.editorName,
@@ -193,86 +194,8 @@ class _ExportViewState extends State<ExportView> {
     if (!mounted) return;
     setState(() => _exportingPng = true);
     final c = widget.controller;
-    OverlayEntry? offscreenEntry;
     try {
-      final overlay = Overlay.maybeOf(context, rootOverlay: true);
-      if (overlay == null) {
-        c.setStatus('当前环境不支持离屏视图挂载');
-        return;
-      }
-
-      final presetMap = c.presetMap;
-      final lines = c.sortedLines;
-      final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
-      final uniformCallColWidth = _measureUniformCallColumnWidth(
-        lines,
-        presetMap,
-        fontFamily: fontFamily,
-        minWidth: 116.0,
-        maxWidth: double.infinity,
-      );
-      final measuredExportWidth = _measureUnconstrainedExportWidth(
-        controller: c,
-        lines: lines,
-        presetMap: presetMap,
-        callColWidth: uniformCallColWidth,
-        fontFamily: fontFamily,
-      );
-
-      final offscreenKey = GlobalKey();
-      final baseMq = MediaQuery.of(context);
-      offscreenEntry = OverlayEntry(
-        builder: (_) => Positioned(
-          left: -50000,
-          top: 0,
-          child: IgnorePointer(
-            child: MediaQuery(
-              data: baseMq.copyWith(
-                size: Size(measuredExportWidth, 4000),
-                textScaler: TextScaler.noScaling,
-              ),
-              child: SizedBox(
-                width: measuredExportWidth,
-                child: RepaintBoundary(
-                  key: offscreenKey,
-                  child: _CallbookSheet(
-                    controller: c,
-                    presetMap: presetMap,
-                    forExport: true,
-                    uniformCallColWidth: uniformCallColWidth,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      overlay.insert(offscreenEntry);
-
-      await WidgetsBinding.instance.endOfFrame;
-      await WidgetsBinding.instance.endOfFrame;
-
-      final ctx = offscreenKey.currentContext;
-      final ro = ctx?.findRenderObject();
-      if (ro is! RenderRepaintBoundary) {
-        c.setStatus('离屏 Callbook 视图尚未完成渲染，请稍后再试');
-        return;
-      }
-
-      final safePixelRatio = computeSafePngPixelRatio(
-        logicalWidth: ro.size.width,
-        logicalHeight: ro.size.height,
-        preferredRatio: 2.5,
-      );
-      final image = await ro.toImage(pixelRatio: safePixelRatio);
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      if (byteData == null) {
-        c.setStatus('PNG 编码失败');
-        return;
-      }
-
-      final bytes = byteData.buffer.asUint8List();
+      final bytes = await renderCallbookPng(context, c);
       final fileName = '${_safeFileStem(c.project.meta.title)}_callbook.png';
       final saveResult = await saveBytesToUserLocation(
         bytes: bytes,
@@ -286,9 +209,7 @@ class _ExportViewState extends State<ExportView> {
       } else {
         c.setStatus('PNG 长图已生成：${saveResult.savedPath ?? fileName}');
         c.notify(
-          saveResult.savedPath != null
-              ? 'PNG 长图已导出（点击打开）'
-              : 'PNG 长图已生成',
+          saveResult.savedPath != null ? 'PNG 长图已导出（点击打开）' : 'PNG 长图已生成',
           level: BannerLevel.success,
           actionLabel: saveResult.savedPath != null ? '打开' : null,
           onAction: saveResult.savedPath != null
@@ -305,7 +226,6 @@ class _ExportViewState extends State<ExportView> {
         onAction: _exportCallbookPng,
       );
     } finally {
-      offscreenEntry?.remove();
       if (mounted) setState(() => _exportingPng = false);
     }
   }
@@ -395,9 +315,7 @@ class _ExportViewState extends State<ExportView> {
       } else {
         c.setStatus('JSON 工程已导出：${saveResult.savedPath ?? fileName}');
         c.notify(
-          saveResult.savedPath != null
-              ? 'JSON 工程已导出（点击打开）'
-              : 'JSON 工程已生成',
+          saveResult.savedPath != null ? 'JSON 工程已导出（点击打开）' : 'JSON 工程已生成',
           level: BannerLevel.success,
           actionLabel: saveResult.savedPath != null ? '打开' : null,
           onAction: saveResult.savedPath != null
@@ -416,104 +334,12 @@ class _ExportViewState extends State<ExportView> {
     }
   }
 
-  String _buildPlainText() {
-    final c = widget.controller;
-    final meta = c.project.meta;
-    final presetMap = c.presetMap;
-    final displayTitle = meta.title.trim().isEmpty
-        ? '未命名 Call 本'
-        : meta.title.trim();
-    final creditParts = <String>[
-      if (meta.artist.trim().isNotEmpty) '艺人：${meta.artist.trim()}',
-      if (meta.composer.trim().isNotEmpty) '作曲：${meta.composer.trim()}',
-      if (meta.lyricist.trim().isNotEmpty) '作词：${meta.lyricist.trim()}',
-      if (meta.arranger.trim().isNotEmpty) '编曲：${meta.arranger.trim()}',
-      if (meta.mixer.trim().isNotEmpty) '混音：${meta.mixer.trim()}',
-      if (meta.vocalist.trim().isNotEmpty)
-        '演唱：${meta.vocalist.trim()}'
-      else if (meta.artist.trim().isNotEmpty)
-        '演唱：${meta.artist.trim()}',
-      if (meta.supportColor.trim().isNotEmpty)
-        '应援色：${meta.supportColor.trim()}',
-      if (meta.showTuner && meta.tuner.trim().isNotEmpty)
-        '调教：${meta.tuner.trim()}',
-    ];
-    final editorDisplay = meta.editorName.trim().isEmpty
-        ? '未署名'
-        : meta.editorName.trim();
-    final noteDisplay = meta.editorNote.trim();
-
-    final buf = StringBuffer()..writeln('《$displayTitle》');
-    if (creditParts.isNotEmpty) {
-      buf.writeln(creditParts.join(' · '));
-    }
-    buf
-      ..writeln(
-        noteDisplay.isEmpty
-            ? '编者：$editorDisplay'
-            : '编者：$editorDisplay ｜ 编者语：$noteDisplay',
-      )
-      ..writeln()
-      ..writeln('—— 歌词与 Call 时间轴 ——');
-
-    for (final line in c.sortedLines) {
-      final isSec = line.kind.isSection;
-      final timestamp = formatMsToClock(line.startTimeMs);
-      final tags = <String>[
-        for (final t in line.calls)
-          if (presetMap[t.presetId] case final p?)
-            '${p.label}${t.suffix != null && t.suffix!.trim().isNotEmpty ? " ${t.suffix!.trim()}" : ""}',
-      ];
-      final gtAlert = c.getAlertForLine(line.id);
-      final gtNote = gtAlert?.note.trim() ?? '';
-      final unalignedShout = isSec
-          ? line.customShout.trim()
-          : getUnalignedCustomShout(line);
-      final alignedShouts = <String>[
-        if (!isSec)
-          for (final cue in line.alignedCalls)
-            if (cue.text.trim().isNotEmpty) cue.text.trim(),
-      ];
-
-      final annotations = <String>[
-        if (gtAlert != null)
-          'GT 警报${gtNote.isNotEmpty ? " · $gtNote" : ""}',
-        if (tags.isNotEmpty) tags.join(' / '),
-        if (unalignedShout.isNotEmpty) unalignedShout,
-        if (alignedShouts.isNotEmpty) alignedShouts.join(' / '),
-      ];
-
-      final mainLineText = isSec
-          ? (line.text.original.trim().isEmpty
-                ? '【${line.kind.zhLabel}】'
-                : line.text.original.trim())
-          : line.text.original.trim();
-      final updraftSuffix = line.tailUpdraft ? ' ↗ 尾句上升气流' : '';
-      final annotationSuffix = annotations.isEmpty
-          ? ''
-          : ' ｜ ${annotations.join(' · ')}';
-
-      buf.writeln('[$timestamp] $mainLineText$updraftSuffix$annotationSuffix');
-      if (!isSec &&
-          c.displayLayers.showRomaji &&
-          line.text.romaji != null &&
-          line.text.romaji!.trim().isNotEmpty) {
-        buf.writeln('  ${line.text.romaji!.trim()}');
-      }
-      if (!isSec &&
-          c.displayLayers.showTranslation &&
-          line.text.translation != null &&
-          line.text.translation!.trim().isNotEmpty) {
-        buf.writeln('  ${line.text.translation!.trim()}');
-      }
-    }
-    return buf.toString();
-  }
-
   Future<void> _copyPlainText() async {
     if (!await _promptEditorInfoBeforeExport(formatBadge: '纯文本')) return;
     final c = widget.controller;
-    await Clipboard.setData(ClipboardData(text: _buildPlainText()));
+    await Clipboard.setData(
+      ClipboardData(text: buildCallbookPlainText(widget.controller)),
+    );
     c.setStatus('已复制纯文本 Call 本到剪贴板');
     c.notify('已复制纯文本 Call 本到剪贴板', level: BannerLevel.success);
   }
@@ -548,9 +374,9 @@ class _ExportViewState extends State<ExportView> {
                   const SizedBox(height: 4),
                   Text(
                     '可导出PNG长图和Excel来分享与整合',
-                    style: AppTextStyle.caption1.of(context).copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
                   ),
                 ],
               );
@@ -608,6 +434,10 @@ class _ExportViewState extends State<ExportView> {
                 onPressed: _exportingXlsx ? null : _exportXlsx,
               ),
               TonalButton(
+                label: '批量导出',
+                onPressed: () => showBatchExport(context, c, c.sortedArchives),
+              ),
+              TonalButton(
                 size: TonalButtonSize.compact,
                 glyph: Glyphs.copy,
                 label: '复制纯文本',
@@ -627,16 +457,15 @@ class _ExportViewState extends State<ExportView> {
             children: [
               Text(
                 '显示与导出层：',
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
               _ExportLayerChip(
                 label: '日语注音 (Furigana)',
                 selected: c.displayLayers.showRuby,
-                onPressed: () => c.updateDisplayLayers(
-                  showRuby: !c.displayLayers.showRuby,
-                ),
+                onPressed: () =>
+                    c.updateDisplayLayers(showRuby: !c.displayLayers.showRuby),
               ),
               _ExportLayerChip(
                 label: '罗马音 (Romaji)',
@@ -839,7 +668,7 @@ class _CallbookSheetHeader extends StatelessWidget {
     required this.fontFamily,
   });
 
-  final CallbookController controller;
+  final CallbookExportData controller;
   final List<LyricLine> lines;
   final bool wideSheet;
   final String? fontFamily;
@@ -887,10 +716,7 @@ class _CallbookSheetHeader extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           displayArtist,
-          style: const TextStyle(
-            fontSize: 13,
-            color: Color(0xFF64748B),
-          ),
+          style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
         ),
         const SizedBox(height: 6),
         _ExportPill(
@@ -899,20 +725,14 @@ class _CallbookSheetHeader extends StatelessWidget {
           foreground: const Color(0xFF334155),
           fontFamily: fontFamily,
           fontSize: 12,
-          padding: const EdgeInsets.symmetric(
-            horizontal: 9,
-            vertical: 3,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
         ),
       ],
     );
 
     final editorNoteBox = Container(
       key: const ValueKey('export-editor-note-box'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 10,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         borderRadius: BorderRadius.circular(14),
@@ -975,10 +795,7 @@ class _CallbookSheetHeader extends StatelessWidget {
         ),
         _CreditTagPill(
           role: '演唱',
-          value: _formatCreditValue(
-            meta.vocalist,
-            fallback: meta.artist,
-          ),
+          value: _formatCreditValue(meta.vocalist, fallback: meta.artist),
           background: const Color(0xFF0F172A),
           roleColor: const Color(0xFFCBD5E1),
           valueColor: const Color(0xFFFFFFFF),
@@ -1022,10 +839,7 @@ class _CallbookSheetHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: _kExportHeaderGap),
-              Expanded(
-                flex: _kExportHeaderRightFlex,
-                child: creditsBox,
-              ),
+              Expanded(flex: _kExportHeaderRightFlex, child: creditsBox),
             ],
           )
         else ...[
@@ -1101,9 +915,7 @@ class _CallbookSheetFooter extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.only(top: 10),
       decoration: const BoxDecoration(
-        border: Border(
-          top: BorderSide(color: Color(0xFFE2E8F0)),
-        ),
+        border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
       ),
       child: wideSheet
           ? Row(
@@ -1129,7 +941,7 @@ class _CallbookSheet extends StatelessWidget {
     required this.uniformCallColWidth,
   });
 
-  final CallbookController controller;
+  final CallbookExportData controller;
   final Map<String, CallPreset> presetMap;
   final bool forExport;
   final double uniformCallColWidth;
@@ -1141,10 +953,7 @@ class _CallbookSheet extends StatelessWidget {
     final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
 
     return DefaultTextStyle(
-      style: TextStyle(
-        fontFamily: fontFamily,
-        color: const Color(0xFF0F172A),
-      ),
+      style: TextStyle(fontFamily: fontFamily, color: const Color(0xFF0F172A)),
       child: Container(
         padding: const EdgeInsets.all(22),
         decoration: const ShapeDecoration(
@@ -1251,10 +1060,7 @@ class _CreditTagPill extends StatelessWidget {
               decoration: BoxDecoration(
                 color: swatchColor,
                 shape: BoxShape.circle,
-                border: Border.all(
-                  color: const Color(0x33000000),
-                  width: 0.8,
-                ),
+                border: Border.all(color: const Color(0x33000000), width: 0.8),
               ),
             ),
             const SizedBox(width: 5),
@@ -1314,7 +1120,9 @@ class _CallbookLineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isSec = line.kind.isSection;
     final gtNote = (gtAlert?.note ?? '').trim();
-    final shout = isSec ? line.customShout.trim() : getUnalignedCustomShout(line);
+    final shout = isSec
+        ? line.customShout.trim()
+        : getUnalignedCustomShout(line);
 
     final secColor = switch (line.kind) {
       LyricLineKind.intro => const Color(0xFF0284C7),
@@ -1481,10 +1289,7 @@ class _CallbookLineRow extends StatelessWidget {
           ? BoxDecoration(
               color: const Color(0xFFFFFBEB),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: const Color(0xFFF59E0B),
-                width: 1.4,
-              ),
+              border: Border.all(color: const Color(0xFFF59E0B), width: 1.4),
             )
           : isSec
           ? BoxDecoration(
@@ -1541,7 +1346,11 @@ class _CallbookLineRow extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        for (var i = 0; i < topAlertStripWidgets.length; i++) ...[
+                        for (
+                          var i = 0;
+                          i < topAlertStripWidgets.length;
+                          i++
+                        ) ...[
                           if (i > 0) const SizedBox(width: 6),
                           topAlertStripWidgets[i],
                         ],
@@ -1631,9 +1440,7 @@ class _ExportPill extends StatelessWidget {
       padding: padding,
       decoration: ShapeDecoration(
         color: background,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       ),
       child: Text(
         label,
@@ -1853,7 +1660,7 @@ const int _kExportHeaderRightFlex = 9;
 const double _kExportHeaderGap = 16.0;
 
 double _measureUnconstrainedExportWidth({
-  required CallbookController controller,
+  required CallbookExportData controller,
   required List<LyricLine> lines,
   required Map<String, CallPreset> presetMap,
   required double callColWidth,
@@ -1871,10 +1678,7 @@ double _measureUnconstrainedExportWidth({
     fontSize: 20,
     fontWeight: FontWeight.w800,
   );
-  final artistStyle = TextStyle(
-    fontFamily: fontFamily,
-    fontSize: 13,
-  );
+  final artistStyle = TextStyle(fontFamily: fontFamily, fontSize: 13);
   final lyricBaseStyle = TextStyle(
     fontFamily: fontFamily,
     fontSize: 16,
@@ -1933,7 +1737,9 @@ double _measureUnconstrainedExportWidth({
     final isSec = line.kind.isSection;
     final gtAlert = controller.getAlertForLine(line.id);
     final gtNote = (gtAlert?.note ?? '').trim();
-    final shout = isSec ? line.customShout.trim() : getUnalignedCustomShout(line);
+    final shout = isSec
+        ? line.customShout.trim()
+        : getUnalignedCustomShout(line);
 
     var topStripWidth = 0.0;
     var stripCount = 0;
@@ -2098,10 +1904,7 @@ class _ExportEditorInfoDialogState extends State<_ExportEditorInfoDialog> {
               child: TextField(
                 controller: controller,
                 onChanged: onChanged,
-                decoration: InputDecoration(
-                  hintText: hintText,
-                  isDense: true,
-                ),
+                decoration: InputDecoration(hintText: hintText, isDense: true),
               ),
             ),
           ],
@@ -2161,16 +1964,14 @@ class _ExportEditorInfoDialogState extends State<_ExportEditorInfoDialog> {
               ],
               Text(
                 '确认后将立即同步至 Callbook 与导出文件',
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _editorNameCtrl,
-                decoration: const InputDecoration(
-                  hintText: '编者（你的圈名/cn）',
-                ),
+                decoration: const InputDecoration(hintText: '编者（你的圈名/cn）'),
               ),
               const SizedBox(height: 10),
               TextField(
@@ -2340,9 +2141,7 @@ class _ExportLayerChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final fg = selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant;
-    final bg = selected
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHigh;
+    final bg = selected ? scheme.primaryContainer : scheme.surfaceContainerHigh;
     return Semantics(
       button: true,
       selected: selected,
@@ -2377,3 +2176,89 @@ class _ExportLayerChip extends StatelessWidget {
   }
 }
 
+Future<Uint8List> renderCallbookPng(
+  BuildContext context,
+  CallbookExportData c,
+) async {
+  OverlayEntry? offscreenEntry;
+  try {
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (overlay == null) {
+      throw StateError('当前环境不支持离屏视图挂载');
+    }
+
+    final presetMap = c.presetMap;
+    final lines = c.sortedLines;
+    final fontFamily = c.useGoogleSans ? 'GoogleSans' : null;
+    final uniformCallColWidth = _measureUniformCallColumnWidth(
+      lines,
+      presetMap,
+      fontFamily: fontFamily,
+      minWidth: 116.0,
+      maxWidth: double.infinity,
+    );
+    final measuredExportWidth = _measureUnconstrainedExportWidth(
+      controller: c,
+      lines: lines,
+      presetMap: presetMap,
+      callColWidth: uniformCallColWidth,
+      fontFamily: fontFamily,
+    );
+
+    final offscreenKey = GlobalKey();
+    final baseMq = MediaQuery.of(context);
+    offscreenEntry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: -50000,
+        top: 0,
+        child: IgnorePointer(
+          child: MediaQuery(
+            data: baseMq.copyWith(
+              size: Size(measuredExportWidth, 4000),
+              textScaler: TextScaler.noScaling,
+            ),
+            child: SizedBox(
+              width: measuredExportWidth,
+              child: RepaintBoundary(
+                key: offscreenKey,
+                child: _CallbookSheet(
+                  controller: c,
+                  presetMap: presetMap,
+                  forExport: true,
+                  uniformCallColWidth: uniformCallColWidth,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(offscreenEntry);
+
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.endOfFrame;
+
+    final ctx = offscreenKey.currentContext;
+    final ro = ctx?.findRenderObject();
+    if (ro is! RenderRepaintBoundary) {
+      throw StateError('离屏视图未就绪');
+    }
+
+    final safePixelRatio = computeSafePngPixelRatio(
+      logicalWidth: ro.size.width,
+      logicalHeight: ro.size.height,
+      preferredRatio: 2.5,
+      maxPixels: AppPlatform.isAndroid ? 8 * 1024 * 1024 : kMaxPngExportPixels,
+    );
+    final image = await ro.toImage(pixelRatio: safePixelRatio);
+    try {
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (data == null) throw StateError('PNG 编码失败');
+      return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    } finally {
+      image.dispose();
+    }
+  } finally {
+    offscreenEntry?.remove();
+  }
+}

@@ -136,7 +136,9 @@ class CallPreset {
   };
 
   factory CallPreset.fromJson(Map<String, dynamic> json) => CallPreset(
-    id: json['id']?.toString() ?? 'custom-${DateTime.now().millisecondsSinceEpoch}',
+    id:
+        json['id']?.toString() ??
+        'custom-${DateTime.now().millisecondsSinceEpoch}',
     label: json['label']?.toString() ?? 'Call',
     colorHex: json['color']?.toString() ?? '#0061FF',
     category: CallCategoryLabel.fromJson(json['category']?.toString()),
@@ -275,7 +277,9 @@ class GtAlert {
     id: id ?? this.id,
     triggerTimeMs: triggerTimeMs ?? this.triggerTimeMs,
     note: note ?? this.note,
-    targetLineId: clearTargetLineId ? null : (targetLineId ?? this.targetLineId),
+    targetLineId: clearTargetLineId
+        ? null
+        : (targetLineId ?? this.targetLineId),
   );
 
   Map<String, dynamic> toJson() => {
@@ -289,7 +293,9 @@ class GtAlert {
   factory GtAlert.fromJson(Map<String, dynamic> json) {
     final rawTarget = json['targetLineId']?.toString().trim();
     return GtAlert(
-      id: json['id']?.toString() ?? 'gt-${DateTime.now().millisecondsSinceEpoch}',
+      id:
+          json['id']?.toString() ??
+          'gt-${DateTime.now().millisecondsSinceEpoch}',
       triggerTimeMs: (json['triggerTimeMs'] as num?)?.round() ?? 0,
       note: json['note']?.toString() ?? '',
       targetLineId: (rawTarget == null || rawTarget.isEmpty) ? null : rawTarget,
@@ -428,7 +434,9 @@ class AlignedCallCue {
     final rawColor = json['color']?.toString().trim();
     final rawRomaji = json['romaji']?.toString().trim();
     return AlignedCallCue(
-      id: json['id']?.toString() ?? 'ac-${DateTime.now().millisecondsSinceEpoch}',
+      id:
+          json['id']?.toString() ??
+          'ac-${DateTime.now().millisecondsSinceEpoch}',
       start: (json['start'] as num?)?.round() ?? 0,
       end: (json['end'] as num?)?.round() ?? 1,
       text: json['text']?.toString() ?? '',
@@ -505,7 +513,9 @@ class LyricLine {
     final rawCalls = json['calls'] as List<dynamic>? ?? const [];
     final rawAligned = json['alignedCalls'] as List<dynamic>? ?? const [];
     return LyricLine(
-      id: json['id']?.toString() ?? 'line-${DateTime.now().millisecondsSinceEpoch}',
+      id:
+          json['id']?.toString() ??
+          'line-${DateTime.now().millisecondsSinceEpoch}',
       startTimeMs: (json['startTimeMs'] as num?)?.round() ?? 0,
       endTimeMs: (json['endTimeMs'] as num?)?.round() ?? 3000,
       kind: LyricLineKindExt.fromJson(json['kind']?.toString()),
@@ -518,7 +528,8 @@ class LyricLine {
       tailUpdraft: json['tailUpdraft'] == true,
       alignedCalls: [
         for (final item in rawAligned)
-          if (item is Map) AlignedCallCue.fromJson(Map<String, dynamic>.from(item)),
+          if (item is Map)
+            AlignedCallCue.fromJson(Map<String, dynamic>.from(item)),
       ],
       text: LyricText.fromJson(
         (json['text'] as Map<String, dynamic>?) ?? const {},
@@ -663,30 +674,31 @@ class CallProjectMeta {
     'editorNote': editorNote,
   };
 
-  factory CallProjectMeta.fromJson(Map<String, dynamic> json) => CallProjectMeta(
-    title: json['title']?.toString() ?? 'Untitled Live Call',
-    artist: json['artist']?.toString() ?? '',
-    platform: json['platform']?.toString() ?? 'synthetic',
-    trackId: json['trackId']?.toString(),
-    sourceProvider: json['sourceProvider']?.toString() ?? '',
-    songmid: json['songmid']?.toString(),
-    songid: (json['songid'] as num?)?.toInt(),
-    mediaMid: json['mediaMid']?.toString(),
-    audioUrl: json['audioUrl']?.toString() ?? '',
-    bpm: ((json['bpm'] as num?)?.round() ?? 128).clamp(30, 300),
-    timeSignature: json['timeSignature'] == '3/4' ? '3/4' : '4/4',
-    offsetMs: clampSongOffsetMs((json['offsetMs'] as num?)?.round() ?? 0),
-    composer: json['composer']?.toString() ?? '',
-    lyricist: json['lyricist']?.toString() ?? '',
-    arranger: json['arranger']?.toString() ?? '',
-    mixer: json['mixer']?.toString() ?? '',
-    vocalist: json['vocalist']?.toString() ?? '',
-    supportColor: json['supportColor']?.toString() ?? '',
-    tuner: json['tuner']?.toString() ?? '',
-    showTuner: json['showTuner'] == true,
-    editorName: json['editorName']?.toString() ?? '',
-    editorNote: json['editorNote']?.toString() ?? '',
-  );
+  factory CallProjectMeta.fromJson(Map<String, dynamic> json) =>
+      CallProjectMeta(
+        title: json['title']?.toString() ?? 'Untitled Live Call',
+        artist: json['artist']?.toString() ?? '',
+        platform: json['platform']?.toString() ?? 'synthetic',
+        trackId: json['trackId']?.toString(),
+        sourceProvider: json['sourceProvider']?.toString() ?? '',
+        songmid: json['songmid']?.toString(),
+        songid: (json['songid'] as num?)?.toInt(),
+        mediaMid: json['mediaMid']?.toString(),
+        audioUrl: json['audioUrl']?.toString() ?? '',
+        bpm: ((json['bpm'] as num?)?.round() ?? 128).clamp(30, 300),
+        timeSignature: json['timeSignature'] == '3/4' ? '3/4' : '4/4',
+        offsetMs: clampSongOffsetMs((json['offsetMs'] as num?)?.round() ?? 0),
+        composer: json['composer']?.toString() ?? '',
+        lyricist: json['lyricist']?.toString() ?? '',
+        arranger: json['arranger']?.toString() ?? '',
+        mixer: json['mixer']?.toString() ?? '',
+        vocalist: json['vocalist']?.toString() ?? '',
+        supportColor: json['supportColor']?.toString() ?? '',
+        tuner: json['tuner']?.toString() ?? '',
+        showTuner: json['showTuner'] == true,
+        editorName: json['editorName']?.toString() ?? '',
+        editorNote: json['editorNote']?.toString() ?? '',
+      );
 }
 
 class CallProject {
@@ -910,6 +922,117 @@ class TrackDetailResponse {
   }
 }
 
+class CallbookFolder {
+  const CallbookFolder({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.updatedAt,
+    this.sortOrder = 0,
+  });
+  final String id, name;
+  final int createdAt, updatedAt, sortOrder;
+  CallbookFolder copyWith({
+    String? id,
+    String? name,
+    int? createdAt,
+    int? updatedAt,
+    int? sortOrder,
+  }) => CallbookFolder(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    sortOrder: sortOrder ?? this.sortOrder,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'createdAt': createdAt,
+    'updatedAt': updatedAt,
+    'sortOrder': sortOrder,
+  };
+  factory CallbookFolder.fromJson(Map<String, dynamic> json) => CallbookFolder(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    createdAt: json['createdAt'] as int,
+    updatedAt: json['updatedAt'] as int,
+    sortOrder: json['sortOrder'] as int? ?? 0,
+  );
+}
+
+String parsePlaylistId(String input, String platform) {
+  final raw = input.trim();
+  if (RegExp(r'^\d+$').hasMatch(raw)) return raw;
+  final host = platform == 'netease'
+      ? r'(?:[\w-]+\.)*music\.163\.com'
+      : r'(?:[\w-]+\.)*y\.qq\.com';
+  final url =
+      RegExp(
+        'https?://$host/'
+        r'[^\s]+',
+        caseSensitive: false,
+      ).firstMatch(raw)?.group(0) ??
+      '';
+  final match = RegExp(
+    r'(?:[?&](?:disstid|id)=|/(?:playlist|playsquare)/)(\d+)',
+  ).firstMatch(url);
+  if (match == null) throw const FormatException('请输入歌单分享链接或数字 ID');
+  return match.group(1)!;
+}
+
+class PlaylistSummary {
+  const PlaylistSummary(this.platform, this.id, this.name, this.tracks);
+  final String platform, id, name;
+  final List<TrackSummary> tracks;
+}
+
+abstract interface class CallbookExportData {
+  CallProject get project;
+  List<CallPreset> get allPresets;
+  Map<String, CallPreset> get presetMap;
+  List<LyricLine> get sortedLines;
+  DisplayLayers get displayLayers;
+  bool get useGoogleSans;
+  GtAlert? getAlertForLine(String id);
+}
+
+class ArchiveExportData implements CallbookExportData {
+  ArchiveExportData(
+    this.project,
+    List<CallPreset> custom,
+    this.displayLayers,
+    this.useGoogleSans,
+  ) : allPresets = [...defaultCallPresets, ...custom];
+  @override
+  final CallProject project;
+  @override
+  final DisplayLayers displayLayers;
+  @override
+  final bool useGoogleSans;
+  @override
+  final List<CallPreset> allPresets;
+  @override
+  late final presetMap = {for (final p in allPresets) p.id: p};
+  @override
+  late final sortedLines = [...project.lines]
+    ..sort((a, b) => a.startTimeMs.compareTo(b.startTimeMs));
+  late final _alerts = <String?, GtAlert>{
+    for (final a in [
+      ...project.alerts,
+    ]..sort((a, b) => b.triggerTimeMs.compareTo(a.triggerTimeMs)))
+      resolveGtAlertTargetLineId(a, sortedLines): a,
+  };
+  @override
+  GtAlert? getAlertForLine(String id) => _alerts[id];
+}
+
+class CancellationToken {
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+  void cancel() => _cancelled = true;
+}
+
 class CallbookArchiveEntry {
   const CallbookArchiveEntry({
     required this.id,
@@ -917,12 +1040,14 @@ class CallbookArchiveEntry {
     required this.createdAt,
     required this.savedAt,
     required this.project,
+    this.folderId,
     this.customPresets = const [],
     this.lineCount = 0,
     this.taggedCount = 0,
     this.alertCount = 0,
   });
 
+  final String? folderId;
   final String id;
   final String name;
   final int createdAt;
@@ -944,6 +1069,8 @@ class CallbookArchiveEntry {
       .length;
 
   CallbookArchiveEntry copyWith({
+    String? folderId,
+    bool clearFolder = false,
     String? id,
     String? name,
     int? createdAt,
@@ -956,6 +1083,7 @@ class CallbookArchiveEntry {
   }) {
     final nextProj = project ?? this.project;
     return CallbookArchiveEntry(
+      folderId: clearFolder ? null : folderId ?? this.folderId,
       id: id ?? this.id,
       name: name ?? this.name,
       createdAt: createdAt ?? this.createdAt,
@@ -969,6 +1097,7 @@ class CallbookArchiveEntry {
   }
 
   Map<String, dynamic> toJson() => {
+    if (folderId != null) 'folderId': folderId,
     'id': id,
     'name': name,
     'createdAt': createdAt,
@@ -987,8 +1116,10 @@ class CallbookArchiveEntry {
     final rawPresets = json['customPresets'] as List<dynamic>? ?? const [];
     final now = DateTime.now().millisecondsSinceEpoch;
     return CallbookArchiveEntry(
+      folderId: json['folderId'] as String?,
       id: json['id']?.toString() ?? 'archive-$now',
-      name: json['name']?.toString() ??
+      name:
+          json['name']?.toString() ??
           (proj.meta.title.trim().isNotEmpty ? proj.meta.title : '未命名 Call 本'),
       createdAt: (json['createdAt'] as num?)?.toInt() ?? now,
       savedAt: (json['savedAt'] as num?)?.toInt() ?? now,

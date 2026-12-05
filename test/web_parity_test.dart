@@ -88,8 +88,9 @@ class _TestUiLocalizationsDelegate
       SynchronousFuture(const _TestUiLocalizations());
 
   @override
-  bool shouldReload(covariant LocalizationsDelegate<prism.UiLocalizations> old) =>
-      false;
+  bool shouldReload(
+    covariant LocalizationsDelegate<prism.UiLocalizations> old,
+  ) => false;
 }
 
 void _setupHeadlessPluginMocks({
@@ -300,10 +301,7 @@ void main() {
           expect(find.byType(prism.NavigationSidebar), findsNothing);
           expect(find.text('速标栏'), findsOneWidget);
           expect(find.text('打完跳下句'), findsNothing);
-          final tailUpdraftCollapsed = find
-              .text('+ 尾句上升气流')
-              .evaluate()
-              .length;
+          final tailUpdraftCollapsed = find.text('+ 尾句上升气流').evaluate().length;
 
           // Toggle quick tray open / collapse works cleanly
           await tester.tap(find.text('速标栏'));
@@ -323,10 +321,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
           expect(find.text('速标栏'), findsOneWidget);
           expect(find.text('打完跳下句'), findsNothing);
-          expect(
-            find.text('+ 尾句上升气流').evaluate().length,
-            tailUpdraftCollapsed,
-          );
+          expect(find.text('+ 尾句上升气流').evaluate().length, tailUpdraftCollapsed);
 
           // AppBar dedicated theme toggle cycles system -> light -> dark on Mobile
           await tester.tap(find.bySemanticsLabel('主题：跟随系统（点击切换浅色）'));
@@ -369,10 +364,22 @@ void main() {
 
           final sidebar = find.byType(prism.NavigationSidebar);
           expect(sidebar, findsOneWidget);
-          expect(find.descendant(of: sidebar, matching: find.text('主页')), findsOneWidget);
-          expect(find.descendant(of: sidebar, matching: find.text('导出')), findsOneWidget);
-          expect(find.descendant(of: sidebar, matching: find.text('存档')), findsOneWidget);
-          expect(find.descendant(of: sidebar, matching: find.text('更多')), findsOneWidget);
+          expect(
+            find.descendant(of: sidebar, matching: find.text('主页')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: sidebar, matching: find.text('导出')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: sidebar, matching: find.text('存档')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: sidebar, matching: find.text('更多')),
+            findsOneWidget,
+          );
 
           // Removed header archive chip & old Theme destination
           expect(find.text('外观主题'), findsNothing);
@@ -382,31 +389,60 @@ void main() {
 
           // MoreView root menu shows 3 options
           expect(find.byType(MoreView), findsOneWidget);
-          expect(find.descendant(of: find.byType(MoreView), matching: find.text('网关配置')), findsOneWidget);
-          expect(find.descendant(of: find.byType(MoreView), matching: find.text('主题')), findsOneWidget);
-          expect(find.descendant(of: find.byType(MoreView), matching: find.text('关于')), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('网关配置'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('主题'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('关于'),
+            ),
+            findsOneWidget,
+          );
 
           // Switch route -> ArchiveView -> ExportView -> Dashboard -> MoreView cleanly
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('存档')));
+          await tester.tap(
+            find.descendant(of: sidebar, matching: find.text('存档')),
+          );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 260));
           expect(controller.route, StudioRoute.archive);
           expect(find.byType(ArchiveView), findsOneWidget);
 
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('导出')));
+          await tester.tap(
+            find.descendant(of: sidebar, matching: find.text('导出')),
+          );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 260));
           expect(controller.route, StudioRoute.export);
           expect(find.byType(ExportView), findsOneWidget);
 
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('更多')));
+          await tester.tap(
+            find.descendant(of: sidebar, matching: find.text('更多')),
+          );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 260));
           expect(controller.route, StudioRoute.more);
           expect(find.byType(MoreView), findsOneWidget);
 
           // 1) Enter Gateway Config subpage, verify GatewayConfigPanel & back chevron
-          await tester.tap(find.descendant(of: find.byType(MoreView), matching: find.text('网关配置')));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('网关配置'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(find.byType(GatewayConfigPanel), findsOneWidget);
           expect(find.text('网易云直连与内置注音'), findsOneWidget);
@@ -414,20 +450,44 @@ void main() {
           await tester.tap(find.bySemanticsLabel('返回更多'));
           await tester.pumpAndSettle();
           expect(find.byType(GatewayConfigPanel), findsNothing);
-          expect(find.descendant(of: find.byType(MoreView), matching: find.text('主题')), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('主题'),
+            ),
+            findsOneWidget,
+          );
 
           // 2) Enter Theme subpage, then verify re-tapping '更多' nav resets subpage back to root
-          await tester.tap(find.descendant(of: find.byType(MoreView), matching: find.text('主题')));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('主题'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(find.byType(ThemeView), findsOneWidget);
 
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('更多')));
+          await tester.tap(
+            find.descendant(of: sidebar, matching: find.text('更多')),
+          );
           await tester.pumpAndSettle();
           expect(find.byType(ThemeView), findsNothing);
-          expect(find.descendant(of: find.byType(MoreView), matching: find.text('网关配置')), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('网关配置'),
+            ),
+            findsOneWidget,
+          );
 
           // 3) Re-enter ThemeView & exercise ThemeMode, ColorStyle, OLED, Glass, GoogleSans & Reset
-          await tester.tap(find.descendant(of: find.byType(MoreView), matching: find.text('主题')));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('主题'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(find.byType(ThemeView), findsOneWidget);
 
@@ -449,10 +509,7 @@ void main() {
           );
           expect(controller.liquidGlass, isFalse);
 
-          await _scrollToAndTap(
-            tester,
-            find.bySemanticsLabel('悬浮底部导航'),
-          );
+          await _scrollToAndTap(tester, find.bySemanticsLabel('悬浮底部导航'));
           expect(controller.floatingNavDock, isFalse);
 
           await _scrollToAndTap(
@@ -475,7 +532,12 @@ void main() {
           await tester.pumpAndSettle();
 
           // 4) Enter About subpage & verify layout, version, developer GitHub & GPL license dialog
-          await tester.tap(find.descendant(of: find.byType(MoreView), matching: find.text('关于')));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(MoreView),
+              matching: find.text('关于'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(find.bySemanticsLabel('返回更多'), findsOneWidget);
           expect(find.text(kAppDisplayName), findsOneWidget);
@@ -495,7 +557,10 @@ void main() {
           await _scrollToAndTap(tester, find.text('《$kAppLicenseName 开源协议》'));
           await tester.pumpAndSettle();
           expect(find.text('$kAppLicenseName 开源协议'), findsOneWidget);
-          expect(find.textContaining('GNU GENERAL PUBLIC LICENSE'), findsOneWidget);
+          expect(
+            find.textContaining('GNU GENERAL PUBLIC LICENSE'),
+            findsOneWidget,
+          );
           await tester.tap(find.text('关闭'));
           await tester.pumpAndSettle();
           expect(find.text('$kAppLicenseName 开源协议'), findsNothing);
@@ -526,10 +591,22 @@ void main() {
           expect(tester.takeException(), isNull);
           final dock = find.byType(prism.NavigationDock);
           expect(dock, findsOneWidget);
-          expect(find.descendant(of: dock, matching: find.text('主页')), findsOneWidget);
-          expect(find.descendant(of: dock, matching: find.text('导出')), findsOneWidget);
-          expect(find.descendant(of: dock, matching: find.text('存档')), findsOneWidget);
-          expect(find.descendant(of: dock, matching: find.text('更多')), findsOneWidget);
+          expect(
+            find.descendant(of: dock, matching: find.text('主页')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: dock, matching: find.text('导出')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: dock, matching: find.text('存档')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: dock, matching: find.text('更多')),
+            findsOneWidget,
+          );
 
           controller.setFloatingNavDock(false);
           await tester.pump();
@@ -685,455 +762,455 @@ void main() {
     );
   });
 
-  group('4. TimelineEditor, Call/tailUpdraft, GT Alerts, Shortcuts & PracticeOverlay', () {
-    testWidgets(
-      'TimelineEditorWidget & PracticeOverlay render cleanly and support Call tagging, tailUpdraft, GT alerts & shortcuts',
-      timeout: const Timeout(Duration(seconds: 20)),
-      (tester) async {
-        final controller = await _initController();
-        controller.setRoute(StudioRoute.export);
-        try {
-          final lyricLines = controller.sortedLines
-              .where((l) => l.kind == LyricLineKind.lyric)
-              .toList();
-          final lineA = lyricLines[0].id;
-          final lineB = lyricLines[1].id;
-          final lineC = lyricLines[2].id;
-          final outro = controller.sortedLines.firstWhere(
-            (l) => l.kind == LyricLineKind.outro,
-          );
-          expect(outro.calls, isEmpty);
-          expect(controller.sortedAlerts, isEmpty);
+  group(
+    '4. TimelineEditor, Call/tailUpdraft, GT Alerts, Shortcuts & PracticeOverlay',
+    () {
+      testWidgets(
+        'TimelineEditorWidget & PracticeOverlay render cleanly and support Call tagging, tailUpdraft, GT alerts & shortcuts',
+        timeout: const Timeout(Duration(seconds: 20)),
+        (tester) async {
+          final controller = await _initController();
+          controller.setRoute(StudioRoute.export);
+          try {
+            final lyricLines = controller.sortedLines
+                .where((l) => l.kind == LyricLineKind.lyric)
+                .toList();
+            final lineA = lyricLines[0].id;
+            final lineB = lyricLines[1].id;
+            final lineC = lyricLines[2].id;
+            final outro = controller.sortedLines.firstWhere(
+              (l) => l.kind == LyricLineKind.outro,
+            );
+            expect(outro.calls, isEmpty);
+            expect(controller.sortedAlerts, isEmpty);
 
-          // Render HomeShell (starts on ExportView to bypass unrelated Dashboard layout),
-          // enabling full HomeShell keyboard shortcut & PracticeOverlay testing!
-          await _pumpWithViewport(
-            tester,
-            _wrapWithPrism(
-              controller: controller,
-              child: HomeShell(controller: controller),
-            ),
-            viewport: const Size(1280, 820),
-          );
-          expect(tester.takeException(), isNull);
+            // Render HomeShell (starts on ExportView to bypass unrelated Dashboard layout),
+            // enabling full HomeShell keyboard shortcut & PracticeOverlay testing!
+            await _pumpWithViewport(
+              tester,
+              _wrapWithPrism(
+                controller: controller,
+                child: HomeShell(controller: controller),
+              ),
+              viewport: const Size(1280, 820),
+            );
+            expect(tester.takeException(), isNull);
 
-          // Select lineA, test tag + suffix + tailUpdraft
-          controller.selectLine(lineA);
-          expect(controller.toggleLineCall(lineA, 'ppph'), isTrue);
-          controller.setCallTagSuffix(lineA, 'ppph', '×4');
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == lineA)
+            // Select lineA, test tag + suffix + tailUpdraft
+            controller.selectLine(lineA);
+            expect(controller.toggleLineCall(lineA, 'ppph'), isTrue);
+            controller.setCallTagSuffix(lineA, 'ppph', '×4');
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == lineA)
+                  .calls
+                  .any((t) => t.presetId == 'ppph' && t.suffix == '×4'),
+              isTrue,
+            );
+
+            expect(controller.toggleTailUpdraft(lineA), isTrue);
+            final updatedLineA = controller.sortedLines.firstWhere(
+              (l) => l.id == lineA,
+            );
+            expect(updatedLineA.tailUpdraft, isTrue);
+            expect(updatedLineA.calls.isNotEmpty, isTrue);
+
+            // Custom preset creation
+            controller.addCustomPreset(
+              label: '园长',
+              colorHex: '#EC4899',
+              category: CallCategory.compound,
+              shortcut: '9',
+            );
+            expect(
+              controller.customPresets.any((p) => p.label == '园长'),
+              isTrue,
+            );
+
+            // GT alert creation, note update & PracticeOverlay rendering (flagging + highlight + note; no timing/countdown)
+            controller.toggleLineGtAlert(lineId: lineC);
+            controller.updateLineGtAlert(lineC, note: '加速推进');
+            final lineCAlert = controller.getAlertForLine(lineC)!;
+            expect(lineCAlert.targetLineId, lineC);
+            expect(lineCAlert.note, '加速推进');
+            await controller.seek(lineCAlert.triggerTimeMs);
+            await tester.pump();
+            expect(controller.playingLineId, lineC);
+
+            // Keyboard shortcut 'G' toggles GT alert, '1' toggles front-wave, 'F' & 'Escape' toggle PracticeOverlay
+            controller.selectLine(lineB);
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+            await tester.pump();
+            expect(controller.getAlertForLine(lineB), isNotNull);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+            await tester.pump();
+            expect(controller.getAlertForLine(lineB), isNull);
+
+            final hadFront = controller.sortedLines
+                .firstWhere((l) => l.id == lineB)
                 .calls
-                .any((t) => t.presetId == 'ppph' && t.suffix == '×4'),
-            isTrue,
-          );
+                .any((t) => t.presetId == 'front-wave');
+            await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+            await tester.pump();
+            final nowHasFront = controller.sortedLines
+                .firstWhere((l) => l.id == lineB)
+                .calls
+                .any((t) => t.presetId == 'front-wave');
+            expect(nowHasFront, !hadFront);
 
-          expect(controller.toggleTailUpdraft(lineA), isTrue);
-          final updatedLineA = controller.sortedLines.firstWhere(
-            (l) => l.id == lineA,
-          );
-          expect(updatedLineA.tailUpdraft, isTrue);
-          expect(updatedLineA.calls.isNotEmpty, isTrue);
+            // Keep playhead on lineC (which has active GT alert & note) and verify PracticeOverlay shows GT badge + note
+            await controller.seek(lineCAlert.triggerTimeMs);
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+            await tester.pump();
+            expect(controller.isPracticeMode, isTrue);
+            expect(find.byType(PracticeOverlay), findsOneWidget);
+            expect(find.textContaining('LIVE PRACTICE MODE'), findsOneWidget);
+            expect(find.text('退出演练'), findsOneWidget);
+            expect(find.text('GT 警报'), findsWidgets);
+            expect(find.text('加速推进'), findsWidgets);
+            expect(find.textContaining('倒数'), findsNothing);
+            expect(find.textContaining('喊声时机'), findsNothing);
 
-          // Custom preset creation
-          controller.addCustomPreset(
-            label: '园长',
-            colorHex: '#EC4899',
-            category: CallCategory.compound,
-            shortcut: '9',
-          );
-          expect(
-            controller.customPresets.any((p) => p.label == '园长'),
-            isTrue,
-          );
+            await tester.tap(find.text('罗马音'));
+            await tester.pump();
+            expect(controller.displayLayers.showRomaji, isTrue);
 
-          // GT alert creation, note update & PracticeOverlay rendering (flagging + highlight + note; no timing/countdown)
-          controller.toggleLineGtAlert(lineId: lineC);
-          controller.updateLineGtAlert(
-            lineC,
-            note: '加速推进',
-          );
-          final lineCAlert = controller.getAlertForLine(lineC)!;
-          expect(lineCAlert.targetLineId, lineC);
-          expect(lineCAlert.note, '加速推进');
-          await controller.seek(lineCAlert.triggerTimeMs);
-          await tester.pump();
-          expect(controller.playingLineId, lineC);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 450));
+            await tester.pump();
+            expect(controller.isPracticeMode, isFalse);
+            expect(find.byType(PracticeOverlay), findsNothing);
 
-          // Keyboard shortcut 'G' toggles GT alert, '1' toggles front-wave, 'F' & 'Escape' toggle PracticeOverlay
-          controller.selectLine(lineB);
-          await tester.pump();
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
-          await tester.pump();
-          expect(controller.getAlertForLine(lineB), isNotNull);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
-          await tester.pump();
-          expect(controller.getAlertForLine(lineB), isNull);
-
-          final hadFront = controller.sortedLines
-              .firstWhere((l) => l.id == lineB)
-              .calls
-              .any((t) => t.presetId == 'front-wave');
-          await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
-          await tester.pump();
-          final nowHasFront = controller.sortedLines
-              .firstWhere((l) => l.id == lineB)
-              .calls
-              .any((t) => t.presetId == 'front-wave');
-          expect(nowHasFront, !hadFront);
-
-          // Keep playhead on lineC (which has active GT alert & note) and verify PracticeOverlay shows GT badge + note
-          await controller.seek(lineCAlert.triggerTimeMs);
-          await tester.pump();
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
-          await tester.pump();
-          expect(controller.isPracticeMode, isTrue);
-          expect(find.byType(PracticeOverlay), findsOneWidget);
-          expect(find.textContaining('LIVE PRACTICE MODE'), findsOneWidget);
-          expect(find.text('退出演练'), findsOneWidget);
-          expect(find.text('GT 警报'), findsWidgets);
-          expect(find.text('加速推进'), findsWidgets);
-          expect(find.textContaining('倒数'), findsNothing);
-          expect(find.textContaining('喊声时机'), findsNothing);
-
-          await tester.tap(find.text('罗马音'));
-          await tester.pump();
-          expect(controller.displayLayers.showRomaji, isTrue);
-
-          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 450));
-          await tester.pump();
-          expect(controller.isPracticeMode, isFalse);
-          expect(find.byType(PracticeOverlay), findsNothing);
-
-          // Now mount TimelineEditorWidget standalone inside BottomInsetScope & verify zero layout issues
-          await _pumpWithViewport(
-            tester,
-            _wrapWithPrism(
-              controller: controller,
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => prism.BottomInsetScope(
-                  inset: 0,
-                  child: SingleChildScrollView(
-                    child: TimelineEditorWidget(
-                      controller: controller,
-                      compact: true,
+            // Now mount TimelineEditorWidget standalone inside BottomInsetScope & verify zero layout issues
+            await _pumpWithViewport(
+              tester,
+              _wrapWithPrism(
+                controller: controller,
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => prism.BottomInsetScope(
+                    inset: 0,
+                    child: SingleChildScrollView(
+                      child: TimelineEditorWidget(
+                        controller: controller,
+                        compact: true,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            viewport: const Size(1280, 820),
-          );
-          expect(tester.takeException(), isNull);
-          expect(find.text('编写工作台'), findsOneWidget);
-          expect(find.text('前/间/尾奏'), findsOneWidget);
-          expect(find.text('加行'), findsOneWidget);
-          expect(find.text('+ 自定义标签'), findsOneWidget);
-          expect(find.text('跟随滚动'), findsOneWidget);
-          expect(find.bySemanticsLabel('跟随播放滚动'), findsOneWidget);
-          expect(find.text('GT 警报备注'), findsOneWidget);
-          expect(find.text('加速推进'), findsOneWidget);
-          expect(find.text('GT 前置警报音'), findsNothing);
-          expect(find.textContaining('喊声时机'), findsNothing);
+              viewport: const Size(1280, 820),
+            );
+            expect(tester.takeException(), isNull);
+            expect(find.text('编写工作台'), findsOneWidget);
+            expect(find.text('前/间/尾奏'), findsOneWidget);
+            expect(find.text('加行'), findsOneWidget);
+            expect(find.text('+ 自定义标签'), findsOneWidget);
+            expect(find.text('跟随滚动'), findsOneWidget);
+            expect(find.bySemanticsLabel('跟随播放滚动'), findsOneWidget);
+            expect(find.text('GT 警报备注'), findsOneWidget);
+            expect(find.text('加速推进'), findsOneWidget);
+            expect(find.text('GT 前置警报音'), findsNothing);
+            expect(find.textContaining('喊声时机'), findsNothing);
 
-          // Toggle followPlayback via UI Switch and controller cleanly
-          await _scrollToAndTap(tester, find.bySemanticsLabel('跟随播放滚动'));
-          expect(controller.followPlayback, isFalse);
-          controller.setFollowPlayback(true);
-          expect(controller.followPlayback, isTrue);
-          expect(tester.takeException(), isNull);
-        } finally {
-          await _disposeTestTree(tester, controller);
-        }
-      },
-    );
+            // Toggle followPlayback via UI Switch and controller cleanly
+            await _scrollToAndTap(tester, find.bySemanticsLabel('跟随播放滚动'));
+            expect(controller.followPlayback, isFalse);
+            controller.setFollowPlayback(true);
+            expect(controller.followPlayback, isTrue);
+            expect(tester.takeException(), isNull);
+          } finally {
+            await _disposeTestTree(tester, controller);
+          }
+        },
+      );
 
-    testWidgets(
-      'Sing-along (跟唱) prompts for custom lyrics, Clap (拍手) tags directly, and Custom Presets support right-click & long-press Edit / Delete with cascade',
-      timeout: const Timeout(Duration(seconds: 20)),
-      (tester) async {
-        final controller = await _initController();
-        final targetLineId = controller.sortedLines
-            .firstWhere((l) => l.kind == LyricLineKind.lyric)
-            .id;
-        controller.selectLine(targetLineId);
-        try {
-          await _pumpWithViewport(
-            tester,
-            _wrapWithPrism(
-              controller: controller,
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => prism.BottomInsetScope(
-                  inset: 0,
-                  child: SingleChildScrollView(
-                    child: TimelineEditorWidget(
-                      controller: controller,
-                      compact: true,
+      testWidgets(
+        'Sing-along (跟唱) prompts for custom lyrics, Clap (拍手) tags directly, and Custom Presets support right-click & long-press Edit / Delete with cascade',
+        timeout: const Timeout(Duration(seconds: 20)),
+        (tester) async {
+          final controller = await _initController();
+          final targetLineId = controller.sortedLines
+              .firstWhere((l) => l.kind == LyricLineKind.lyric)
+              .id;
+          controller.selectLine(targetLineId);
+          try {
+            await _pumpWithViewport(
+              tester,
+              _wrapWithPrism(
+                controller: controller,
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => prism.BottomInsetScope(
+                    inset: 0,
+                    child: SingleChildScrollView(
+                      child: TimelineEditorWidget(
+                        controller: controller,
+                        compact: true,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            viewport: const Size(1280, 820),
+              viewport: const Size(1280, 820),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            // 1. Built-in '拍手' (clap) tags immediately without a dialog
+            await _scrollToAndTap(tester, find.text('拍手').first);
+            await tester.pump();
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == targetLineId)
+                  .calls
+                  .any((t) => t.presetId == 'clap'),
+              isTrue,
+            );
+
+            // 2. Built-in '跟唱' (sing-along) opens '输入跟唱部分' dialog; canceling does not attach
+            await tester.tap(find.text('跟唱').first);
+            await tester.pumpAndSettle();
+            expect(find.text('输入跟唱部分'), findsOneWidget);
+            await tester.tap(find.text('取消'));
+            await tester.pumpAndSettle();
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == targetLineId)
+                  .calls
+                  .any((t) => t.presetId == singAlongPresetId),
+              isFalse,
+            );
+
+            // 3. Entering sing-along text and confirming attaches 'sing-along' with suffix
+            await tester.tap(find.text('跟唱').first);
+            await tester.pumpAndSettle();
+            expect(find.text('输入跟唱部分'), findsOneWidget);
+            await tester.enterText(
+              find.widgetWithText(prism.TextField, '例如：La la la~ / 副歌跟唱句'),
+              'La la la 一起唱!',
+            );
+            await tester.pump();
+            await tester.tap(find.text('确认跟唱'));
+            await tester.pumpAndSettle();
+
+            final targetAfterSingAlong = controller.sortedLines.firstWhere(
+              (l) => l.id == targetLineId,
+            );
+            expect(
+              targetAfterSingAlong.calls.any(
+                (t) =>
+                    t.presetId == singAlongPresetId &&
+                    t.suffix == 'La la la 一起唱!',
+              ),
+              isTrue,
+            );
+            expect(find.text('La la la 一起唱!'), findsOneWidget);
+
+            // 4. Built-in presets do NOT open custom preset context menu on right-click
+            await tester.tap(
+              find.text('拍手').first,
+              buttons: kSecondaryMouseButton,
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('修改名称 / 颜色'), findsNothing);
+            expect(find.text('删除自定义标签'), findsNothing);
+
+            // 5. Add a custom preset, attach it to targetLineId, then right-click to edit name & color
+            controller.addCustomPreset(
+              label: '园长Call',
+              colorHex: '#EC4899',
+              category: CallCategory.compound,
+              shortcut: 'Q',
+            );
+            await tester.pump();
+            final customPreset = controller.customPresets.single;
+            expect(customPreset.label, '园长Call');
+
+            await tester.tap(find.text('园长Call').first);
+            await tester.pump();
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == targetLineId)
+                  .calls
+                  .any((t) => t.presetId == customPreset.id),
+              isTrue,
+            );
+
+            // Right-click custom preset pill -> opens context menu -> Edit
+            await tester.tap(
+              find.text('园长Call').first,
+              buttons: kSecondaryMouseButton,
+            );
+            await tester.pumpAndSettle();
+            expect(find.text('修改名称 / 颜色'), findsOneWidget);
+            expect(find.text('删除自定义标签'), findsOneWidget);
+
+            await tester.tap(find.text('修改名称 / 颜色'));
+            await tester.pumpAndSettle();
+            expect(find.text('修改自定义标签'), findsOneWidget);
+
+            await tester.enterText(
+              find.widgetWithText(prism.TextField, '输入新的标签名称'),
+              '超级园长',
+            );
+            await tester.enterText(
+              find.widgetWithText(prism.TextField, '自定义色值（#RRGGBB）'),
+              '#14B8A6',
+            );
+            await tester.pump();
+            await tester.tap(find.text('保存修改'));
+            await tester.pumpAndSettle();
+
+            expect(controller.customPresets.single.label, '超级园长');
+            expect(controller.customPresets.single.colorHex, '#14B8A6');
+            expect(find.text('超级园长'), findsWidgets);
+
+            // 6. Long-press custom preset pill -> opens context menu -> Delete with confirmation & cascade
+            await tester.longPress(find.text('超级园长').first);
+            await tester.pumpAndSettle();
+            expect(find.text('删除自定义标签'), findsOneWidget);
+
+            await tester.tap(find.text('删除自定义标签'));
+            await tester.pumpAndSettle();
+            expect(find.textContaining('当前已挂载于 1 句歌词'), findsOneWidget);
+
+            await tester.tap(find.text('确认删除'));
+            await tester.pumpAndSettle();
+            expect(controller.customPresets, isEmpty);
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == targetLineId)
+                  .calls
+                  .any((t) => t.presetId == customPreset.id),
+              isFalse,
+            );
+            expect(tester.takeException(), isNull);
+          } finally {
+            await _disposeTestTree(tester, controller);
+          }
+        },
+      );
+
+      testWidgets(
+        'Double-tapping timeline card opens edit dialog; word-accurate split dialog cuts runes & adopts current time with Undo',
+        timeout: const Timeout(Duration(seconds: 20)),
+        (tester) async {
+          final controller = await _initController();
+          await controller.importLrcText(
+            lrc: '[00:05.00] 梦想的星光\n[00:12.00] 下一句歌词\n[00:18.00] 第三句歌词',
           );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-
-          // 1. Built-in '拍手' (clap) tags immediately without a dialog
-          await _scrollToAndTap(tester, find.text('拍手').first);
-          await tester.pump();
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == targetLineId)
-                .calls
-                .any((t) => t.presetId == 'clap'),
-            isTrue,
+          final firstLyric = controller.sortedLines.firstWhere(
+            (l) => l.kind == LyricLineKind.lyric,
           );
-
-          // 2. Built-in '跟唱' (sing-along) opens '输入跟唱部分' dialog; canceling does not attach
-          await tester.tap(find.text('跟唱').first);
-          await tester.pumpAndSettle();
-          expect(find.text('输入跟唱部分'), findsOneWidget);
-          await tester.tap(find.text('取消'));
-          await tester.pumpAndSettle();
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == targetLineId)
-                .calls
-                .any((t) => t.presetId == singAlongPresetId),
-            isFalse,
-          );
-
-          // 3. Entering sing-along text and confirming attaches 'sing-along' with suffix
-          await tester.tap(find.text('跟唱').first);
-          await tester.pumpAndSettle();
-          expect(find.text('输入跟唱部分'), findsOneWidget);
-          await tester.enterText(
-            find.widgetWithText(prism.TextField, '例如：La la la~ / 副歌跟唱句'),
-            'La la la 一起唱!',
-          );
-          await tester.pump();
-          await tester.tap(find.text('确认跟唱'));
-          await tester.pumpAndSettle();
-
-          final targetAfterSingAlong = controller.sortedLines.firstWhere(
-            (l) => l.id == targetLineId,
-          );
-          expect(
-            targetAfterSingAlong.calls.any(
-              (t) =>
-                  t.presetId == singAlongPresetId &&
-                  t.suffix == 'La la la 一起唱!',
-            ),
-            isTrue,
-          );
-          expect(find.text('La la la 一起唱!'), findsOneWidget);
-
-          // 4. Built-in presets do NOT open custom preset context menu on right-click
-          await tester.tap(
-            find.text('拍手').first,
-            buttons: kSecondaryMouseButton,
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('修改名称 / 颜色'), findsNothing);
-          expect(find.text('删除自定义标签'), findsNothing);
-
-          // 5. Add a custom preset, attach it to targetLineId, then right-click to edit name & color
-          controller.addCustomPreset(
-            label: '园长Call',
-            colorHex: '#EC4899',
-            category: CallCategory.compound,
-            shortcut: 'Q',
-          );
-          await tester.pump();
-          final customPreset = controller.customPresets.single;
-          expect(customPreset.label, '园长Call');
-
-          await tester.tap(find.text('园长Call').first);
-          await tester.pump();
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == targetLineId)
-                .calls
-                .any((t) => t.presetId == customPreset.id),
-            isTrue,
-          );
-
-          // Right-click custom preset pill -> opens context menu -> Edit
-          await tester.tap(
-            find.text('园长Call').first,
-            buttons: kSecondaryMouseButton,
-          );
-          await tester.pumpAndSettle();
-          expect(find.text('修改名称 / 颜色'), findsOneWidget);
-          expect(find.text('删除自定义标签'), findsOneWidget);
-
-          await tester.tap(find.text('修改名称 / 颜色'));
-          await tester.pumpAndSettle();
-          expect(find.text('修改自定义标签'), findsOneWidget);
-
-          await tester.enterText(
-            find.widgetWithText(prism.TextField, '输入新的标签名称'),
-            '超级园长',
-          );
-          await tester.enterText(
-            find.widgetWithText(prism.TextField, '自定义色值（#RRGGBB）'),
-            '#14B8A6',
-          );
-          await tester.pump();
-          await tester.tap(find.text('保存修改'));
-          await tester.pumpAndSettle();
-
-          expect(controller.customPresets.single.label, '超级园长');
-          expect(controller.customPresets.single.colorHex, '#14B8A6');
-          expect(find.text('超级园长'), findsWidgets);
-
-          // 6. Long-press custom preset pill -> opens context menu -> Delete with confirmation & cascade
-          await tester.longPress(find.text('超级园长').first);
-          await tester.pumpAndSettle();
-          expect(find.text('删除自定义标签'), findsOneWidget);
-
-          await tester.tap(find.text('删除自定义标签'));
-          await tester.pumpAndSettle();
-          expect(find.textContaining('当前已挂载于 1 句歌词'), findsOneWidget);
-
-          await tester.tap(find.text('确认删除'));
-          await tester.pumpAndSettle();
-          expect(controller.customPresets, isEmpty);
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == targetLineId)
-                .calls
-                .any((t) => t.presetId == customPreset.id),
-            isFalse,
-          );
-          expect(tester.takeException(), isNull);
-        } finally {
-          await _disposeTestTree(tester, controller);
-        }
-      },
-    );
-
-    testWidgets(
-      'Double-tapping timeline card opens edit dialog; word-accurate split dialog cuts runes & adopts current time with Undo',
-      timeout: const Timeout(Duration(seconds: 20)),
-      (tester) async {
-        final controller = await _initController();
-        await controller.importLrcText(
-          lrc: '[00:05.00] 梦想的星光\n[00:12.00] 下一句歌词\n[00:18.00] 第三句歌词',
-        );
-        final firstLyric = controller.sortedLines.firstWhere(
-          (l) => l.kind == LyricLineKind.lyric,
-        );
-        // Ensure a second line isn't initially focused onto firstLyric so double-tap selects AND edits it
-        controller.selectLine(controller.sortedLines.last.id);
-        try {
-          await _pumpWithViewport(
-            tester,
-            _wrapWithPrism(
-              controller: controller,
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => prism.BottomInsetScope(
-                  inset: 0,
-                  child: SingleChildScrollView(
-                    child: TimelineEditorWidget(
-                      controller: controller,
-                      compact: true,
+          // Ensure a second line isn't initially focused onto firstLyric so double-tap selects AND edits it
+          controller.selectLine(controller.sortedLines.last.id);
+          try {
+            await _pumpWithViewport(
+              tester,
+              _wrapWithPrism(
+                controller: controller,
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) => prism.BottomInsetScope(
+                    inset: 0,
+                    child: SingleChildScrollView(
+                      child: TimelineEditorWidget(
+                        controller: controller,
+                        compact: true,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            viewport: const Size(1280, 820),
-          );
-          expect(tester.takeException(), isNull);
+              viewport: const Size(1280, 820),
+            );
+            expect(tester.takeException(), isNull);
 
-          // 1. Double-tap timeline lyric card -> selects line & opens '编辑歌词与段落'
-          await _scrollToAndTap(tester, find.text('梦想的星光'));
-          await tester.pump(const Duration(milliseconds: 50));
-          await tester.tap(find.text('梦想的星光'));
-          await tester.pumpAndSettle();
-          expect(find.text('编辑歌词与段落'), findsOneWidget);
-          expect(find.text('按字拆分此句'), findsOneWidget);
+            // 1. Double-tap timeline lyric card -> selects line & opens '编辑歌词与段落'
+            await _scrollToAndTap(tester, find.text('梦想的星光'));
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.tap(find.text('梦想的星光'));
+            await tester.pumpAndSettle();
+            expect(find.text('编辑歌词与段落'), findsOneWidget);
+            expect(find.text('按字拆分此句'), findsOneWidget);
 
-          await tester.enterText(
-            find.widgetWithText(prism.TextField, '歌词原文 / 段落标题'),
-            '闪烁的星光',
-          );
-          await tester.tap(find.text('保存'));
-          await tester.pumpAndSettle();
+            await tester.enterText(
+              find.widgetWithText(prism.TextField, '歌词原文 / 段落标题'),
+              '闪烁的星光',
+            );
+            await tester.tap(find.text('保存'));
+            await tester.pumpAndSettle();
 
-          final editedLine = controller.sortedLines.firstWhere(
-            (l) => l.id == firstLyric.id,
-          );
-          expect(editedLine.text.original, '闪烁的星光');
-          expect(controller.activeLineId, firstLyric.id);
+            final editedLine = controller.sortedLines.firstWhere(
+              (l) => l.id == firstLyric.id,
+            );
+            expect(editedLine.text.original, '闪烁的星光');
+            expect(controller.activeLineId, firstLyric.id);
 
-          // 2. Selected splittable lyric card shows '拆分' chip; seek strictly inside line for '采用当前时刻'
-          expect(find.text('拆分'), findsOneWidget);
-          await controller.seek(7000);
-          await tester.pump();
+            // 2. Selected splittable lyric card shows '拆分' chip; seek strictly inside line for '采用当前时刻'
+            expect(find.text('拆分'), findsOneWidget);
+            await controller.seek(7000);
+            await tester.pump();
 
-          await tester.tap(find.text('拆分'));
-          await tester.pumpAndSettle();
-          expect(find.text('按字拆分歌词'), findsOneWidget);
-          expect(find.text('采用当前时刻 00:07.00'), findsOneWidget);
+            await tester.tap(find.text('拆分'));
+            await tester.pumpAndSettle();
+            expect(find.text('按字拆分歌词'), findsOneWidget);
+            expect(find.text('采用当前时刻 00:07.00'), findsOneWidget);
 
-          // Clear default midpoint cut, then pick cuts after char 2 ('闪烁') and char 4 ('的星') -> 3 chunks
-          await tester.tap(find.text('清空切分'));
-          await tester.pump();
-          expect(find.text('拆分预览（2 句）'), findsNothing);
+            // Clear default midpoint cut, then pick cuts after char 2 ('闪烁') and char 4 ('的星') -> 3 chunks
+            await tester.tap(find.text('清空切分'));
+            await tester.pump();
+            expect(find.text('拆分预览（2 句）'), findsNothing);
 
-          await tester.tap(find.bySemanticsLabel('在第 2 字后拆分'));
-          await tester.pump();
-          // Adopt current playback timestamp 00:07.00 on boundary 1
-          await _scrollToAndTap(tester, find.text('采用当前时刻 00:07.00'));
-          await tester.pump();
-          await tester.tap(find.bySemanticsLabel('在第 4 字后拆分'));
-          await tester.pump();
-          expect(find.text('拆分预览（3 句）'), findsOneWidget);
+            await tester.tap(find.bySemanticsLabel('在第 2 字后拆分'));
+            await tester.pump();
+            // Adopt current playback timestamp 00:07.00 on boundary 1
+            await _scrollToAndTap(tester, find.text('采用当前时刻 00:07.00'));
+            await tester.pump();
+            await tester.tap(find.bySemanticsLabel('在第 4 字后拆分'));
+            await tester.pump();
+            expect(find.text('拆分预览（3 句）'), findsOneWidget);
 
-          await _scrollToAndTap(tester, find.text('确认拆分'));
-          await tester.pumpAndSettle();
+            await _scrollToAndTap(tester, find.text('确认拆分'));
+            await tester.pumpAndSettle();
 
-          final splitTexts = [
-            for (final l in controller.sortedLines)
-              if (l.kind == LyricLineKind.lyric) l.text.original,
-          ];
-          expect(
-            splitTexts,
-            containsAllInOrder(['闪烁', '的星', '光', '下一句歌词', '第三句歌词']),
-          );
-          final chunk1 = controller.sortedLines.firstWhere(
-            (l) => l.text.original == '闪烁',
-          );
-          final chunk2 = controller.sortedLines.firstWhere(
-            (l) => l.text.original == '的星',
-          );
-          expect(chunk1.endTimeMs, 7000);
-          expect(chunk2.startTimeMs, 7000);
+            final splitTexts = [
+              for (final l in controller.sortedLines)
+                if (l.kind == LyricLineKind.lyric) l.text.original,
+            ];
+            expect(
+              splitTexts,
+              containsAllInOrder(['闪烁', '的星', '光', '下一句歌词', '第三句歌词']),
+            );
+            final chunk1 = controller.sortedLines.firstWhere(
+              (l) => l.text.original == '闪烁',
+            );
+            final chunk2 = controller.sortedLines.firstWhere(
+              (l) => l.text.original == '的星',
+            );
+            expect(chunk1.endTimeMs, 7000);
+            expect(chunk2.startTimeMs, 7000);
 
-          // Undo restores the unsplit '闪烁的星光' line cleanly
-          expect(find.text('撤销'), findsOneWidget);
-          await _scrollToAndTap(tester, find.text('撤销'));
-          await tester.pump();
-          expect(
-            controller.sortedLines.any((l) => l.text.original == '闪烁的星光'),
-            isTrue,
-          );
-          expect(tester.takeException(), isNull);
-        } finally {
-          await _disposeTestTree(tester, controller);
-        }
-      },
-    );
-  });
+            // Undo restores the unsplit '闪烁的星光' line cleanly
+            expect(find.text('撤销'), findsOneWidget);
+            await _scrollToAndTap(tester, find.text('撤销'));
+            await tester.pump();
+            expect(
+              controller.sortedLines.any((l) => l.text.original == '闪烁的星光'),
+              isTrue,
+            );
+            expect(tester.takeException(), isNull);
+          } finally {
+            await _disposeTestTree(tester, controller);
+          }
+        },
+      );
+    },
+  );
 
   group('5. Archive Save Guard & Standalone ArchiveView', () {
     testWidgets(
@@ -1189,6 +1266,11 @@ void main() {
           // Rename inline inside ArchiveView UI via ContextMenuRegion
           final archiveId = controller.archives.first.id;
           await tester.longPress(find.text('First Saved Song'));
+          await tester.pumpAndSettle();
+          expect(find.text('已选 1 项'), findsOneWidget);
+          await tester.tap(find.text('完成'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('⋯').first);
           await tester.pumpAndSettle();
           await tester.tap(find.text('重命名'));
           await tester.pumpAndSettle();
@@ -1250,7 +1332,10 @@ void main() {
         );
         controller.toggleTailUpdraft(controller.sortedLines.first.id);
         controller.toggleLineGtAlert(lineId: controller.sortedLines[1].id);
-        controller.updateLineGtAlert(controller.sortedLines[1].id, note: '吉他前准备');
+        controller.updateLineGtAlert(
+          controller.sortedLines[1].id,
+          note: '吉他前准备',
+        );
         try {
           String? exportedFileName;
           Uint8List? exportedJsonBytes;
@@ -1593,11 +1678,14 @@ void main() {
                   'startTimeMs': 1000,
                   'endTimeMs': 4000,
                   'kind': 'lyric',
-                  'calls': [{'presetId': 'front-wave'}],
+                  'calls': [
+                    {'presetId': 'front-wave'},
+                  ],
                   'customShout': '高い',
                   'text': {
                     'original': '目指す場所は高い',
-                    'ruby': '<ruby>目指<rt>めざ</rt></ruby>す<ruby>場所<rt>ばしょ</rt></ruby>は<ruby>高<rt>たか</rt></ruby>い',
+                    'ruby':
+                        '<ruby>目指<rt>めざ</rt></ruby>す<ruby>場所<rt>ばしょ</rt></ruby>は<ruby>高<rt>たか</rt></ruby>い',
                     'translation': '目标高远',
                   },
                 },
@@ -1606,15 +1694,14 @@ void main() {
                   'startTimeMs': 4000,
                   'endTimeMs': 8000,
                   'kind': 'lyric',
-                  'calls': [{'presetId': 'clap'}],
+                  'calls': [
+                    {'presetId': 'clap'},
+                  ],
                   'tailUpdraft': true,
                   'alignedCalls': [
                     {'id': 'ac-b', 'start': 4, 'end': 8, 'text': 'どこまで'},
                   ],
-                  'text': {
-                    'original': 'いまよりどこまで',
-                    'translation': '比现在去往何方',
-                  },
+                  'text': {'original': 'いまよりどこまで', 'translation': '比现在去往何方'},
                 },
               ],
             }),
@@ -1647,7 +1734,9 @@ void main() {
           await tester.pump();
 
           expect(controller.sortedLines.length, 2);
-          final merged = controller.sortedLines.firstWhere((l) => l.id == 'l-a');
+          final merged = controller.sortedLines.firstWhere(
+            (l) => l.id == 'l-a',
+          );
           expect(merged.text.original, '目指す場所は高い いまよりどこまで');
           expect(merged.tailUpdraft, isTrue);
           expect(merged.calls.length, 2);
@@ -1684,7 +1773,8 @@ void main() {
                   'customShout': '高い / Hi-Call',
                   'text': {
                     'original': '目指す場所は高い',
-                    'ruby': '<ruby>目指<rt>めざ</rt></ruby>す<ruby>場所<rt>ばしょ</rt></ruby>は<ruby>高<rt>たか</rt></ruby>い',
+                    'ruby':
+                        '<ruby>目指<rt>めざ</rt></ruby>す<ruby>場所<rt>ばしょ</rt></ruby>は<ruby>高<rt>たか</rt></ruby>い',
                     'translation': '目标高处',
                   },
                 },
@@ -1795,7 +1885,9 @@ void main() {
           await tester.pump();
 
           // Ensure first line doesn't already have 'clap'
-          if (controller.sortedLines[0].calls.any((c) => c.presetId == 'clap')) {
+          if (controller.sortedLines[0].calls.any(
+            (c) => c.presetId == 'clap',
+          )) {
             controller.toggleLineCall(firstId, 'clap');
           }
 
@@ -1805,13 +1897,17 @@ void main() {
           expect(controller.activeLineId, secondId);
 
           // Adding via quickTagActiveLine advances to third line; removing stays on third line
-          if (controller.sortedLines[1].calls.any((c) => c.presetId == 'clap')) {
+          if (controller.sortedLines[1].calls.any(
+            (c) => c.presetId == 'clap',
+          )) {
             controller.toggleLineCall(secondId, 'clap');
           }
           expect(controller.quickTagActiveLine('clap'), isTrue);
           expect(controller.activeLineId, thirdId);
           // Calling again on thirdId (if tagged) removes without advancing beyond or stays put
-          if (!controller.sortedLines[2].calls.any((c) => c.presetId == 'clap')) {
+          if (!controller.sortedLines[2].calls.any(
+            (c) => c.presetId == 'clap',
+          )) {
             controller.toggleLineCall(thirdId, 'clap');
           }
           expect(controller.quickTagActiveLine('clap'), isFalse);
@@ -1848,280 +1944,297 @@ void main() {
     );
   });
 
-  group('9. Bug-Fix Regressions (Text Input, Spacebar, Archive Switch, Snap Guard, Undo & BPM)', () {
-    testWidgets(
-      'Bug #1, #3 & #7: TextField & BPM input block Space/digit shortcuts, blur commits BPM, and Space works reliably across Switch focus & modals',
-      (tester) async {
-        final controller = await _initController();
-        try {
-          await _pumpWithViewport(
-            tester,
-            LiveCallStudioApp(controller: controller),
-            viewport: const Size(1280, 820),
-          );
-          expect(tester.takeException(), isNull);
+  group(
+    '9. Bug-Fix Regressions (Text Input, Spacebar, Archive Switch, Snap Guard, Undo & BPM)',
+    () {
+      testWidgets(
+        'Bug #1, #3 & #7: TextField & BPM input block Space/digit shortcuts, blur commits BPM, and Space works reliably across Switch focus & modals',
+        (tester) async {
+          final controller = await _initController();
+          try {
+            await _pumpWithViewport(
+              tester,
+              LiveCallStudioApp(controller: controller),
+              viewport: const Size(1280, 820),
+            );
+            expect(tester.takeException(), isNull);
 
-          final firstLine = controller.sortedLines.first;
-          controller.selectLine(firstLine.id);
-          final hadFrontBefore = firstLine.calls.any(
-            (c) => c.presetId == 'front-wave',
-          );
+            final firstLine = controller.sortedLines.first;
+            controller.selectLine(firstLine.id);
+            final hadFrontBefore = firstLine.calls.any(
+              (c) => c.presetId == 'front-wave',
+            );
 
-          // 1. Focus composer TextField inside DashboardView and press Space / '1' / 'G' -> no playback toggle or Call tagging
-          final composerField = find.descendant(
-            of: find.ancestor(
-              of: find.text('作曲'),
-              matching: find.byType(Column),
-            ).first,
-            matching: find.byType(prism.TextField),
-          ).first;
-          expect(composerField, findsOneWidget);
-          await _scrollToAndTap(tester, composerField);
-          await tester.pump();
+            // 1. Focus composer TextField inside DashboardView and press Space / '1' / 'G' -> no playback toggle or Call tagging
+            final composerField = find
+                .descendant(
+                  of: find
+                      .ancestor(
+                        of: find.text('作曲'),
+                        matching: find.byType(Column),
+                      )
+                      .first,
+                  matching: find.byType(prism.TextField),
+                )
+                .first;
+            expect(composerField, findsOneWidget);
+            await _scrollToAndTap(tester, composerField);
+            await tester.pump();
 
-          await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
-          await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
-          await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+            await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+            await tester.pump();
 
-          expect(controller.isPlaying, isFalse);
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == firstLine.id)
-                .calls
-                .any((c) => c.presetId == 'front-wave'),
-            hadFrontBefore,
-          );
+            expect(controller.isPlaying, isFalse);
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == firstLine.id)
+                  .calls
+                  .any((c) => c.presetId == 'front-wave'),
+              hadFrontBefore,
+            );
 
-          // 2. Focus BPM TextField, type digits '180' (including '1' shortcut key) -> BPM updates, Call tags untouched
-          final bpmField = find.byWidgetPredicate(
-            (w) =>
-                w is prism.TextField &&
-                w.decoration?.hintText == '120',
-          );
-          expect(bpmField, findsOneWidget);
-          await _scrollToAndTap(tester, bpmField);
-          await tester.pump();
-          await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
-          await tester.pump();
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == firstLine.id)
-                .calls
-                .any((c) => c.presetId == 'front-wave'),
-            hadFrontBefore,
-          );
+            // 2. Focus BPM TextField, type digits '180' (including '1' shortcut key) -> BPM updates, Call tags untouched
+            final bpmField = find.byWidgetPredicate(
+              (w) => w is prism.TextField && w.decoration?.hintText == '120',
+            );
+            expect(bpmField, findsOneWidget);
+            await _scrollToAndTap(tester, bpmField);
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+            await tester.pump();
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == firstLine.id)
+                  .calls
+                  .any((c) => c.presetId == 'front-wave'),
+              hadFrontBefore,
+            );
 
-          await tester.enterText(bpmField, '182');
-          await tester.pump();
-          expect(controller.project.meta.bpm, 182);
+            await tester.enterText(bpmField, '182');
+            await tester.pump();
+            expect(controller.project.meta.bpm, 182);
 
-          // Type out-of-range temporary '18', then unfocus -> blur listener commits clamped 30
-          await tester.enterText(bpmField, '18');
-          await tester.pump();
-          FocusManager.instance.primaryFocus?.unfocus();
-          await tester.pump();
-          expect(controller.project.meta.bpm, 30);
+            // Type out-of-range temporary '18', then unfocus -> blur listener commits clamped 30
+            await tester.enterText(bpmField, '18');
+            await tester.pump();
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pump();
+            expect(controller.project.meta.bpm, 30);
 
-          await tester.enterText(bpmField, '190');
-          await tester.pump();
-          FocusManager.instance.primaryFocus?.unfocus();
-          await tester.pump();
-          expect(controller.project.meta.bpm, 190);
+            await tester.enterText(bpmField, '190');
+            await tester.pump();
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pump();
+            expect(controller.project.meta.bpm, 190);
 
-          // 3. Bug #3: Focus on Switch ("开启节拍器"), then press Space -> STILL toggles playback reliably!
-          final metroSwitch = find.bySemanticsLabel('开启节拍器');
-          await _scrollToAndTap(tester, metroSwitch);
-          await tester.pump();
-          expect(controller.metronomeEnabled, isFalse);
+            // 3. Bug #3: Focus on Switch ("开启节拍器"), then press Space -> STILL toggles playback reliably!
+            final metroSwitch = find.bySemanticsLabel('开启节拍器');
+            await _scrollToAndTap(tester, metroSwitch);
+            await tester.pump();
+            expect(controller.metronomeEnabled, isFalse);
 
-          await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          await tester.pump();
-          expect(controller.isPlaying, isTrue);
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+            await tester.pump();
+            expect(controller.isPlaying, isTrue);
 
-          await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          await tester.pump();
-          expect(controller.isPlaying, isFalse);
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+            await tester.pump();
+            expect(controller.isPlaying, isFalse);
 
-          // Re-restore metronome & test modal dialog suppresses HomeShell Space shortcut
-          await tester.pumpAndSettle();
-          await _scrollToAndTap(tester, metroSwitch);
-          await tester.pump();
-          await _scrollToAndTap(tester, find.text('+ 自定义标签'));
-          await tester.pump();
-          expect(find.text('添加自定义 Call 标签'), findsOneWidget);
+            // Re-restore metronome & test modal dialog suppresses HomeShell Space shortcut
+            await tester.pumpAndSettle();
+            await _scrollToAndTap(tester, metroSwitch);
+            await tester.pump();
+            await _scrollToAndTap(tester, find.text('+ 自定义标签'));
+            await tester.pump();
+            expect(find.text('添加自定义 Call 标签'), findsOneWidget);
 
-          await tester.sendKeyEvent(LogicalKeyboardKey.space);
-          await tester.pump();
-          expect(controller.isPlaying, isFalse);
-          await tester.tap(find.text('取消'));
-          await tester.pump();
-        } finally {
-          await _disposeTestTree(
-            tester,
-            controller,
-            controllerOwnedByWidget: true,
-          );
-        }
-      },
-    );
-
-    testWidgets(
-      'Bug #4, #5 & #6: Single-tap archive switch, re-import line highlight, idle-0ms snap guard, and Ctrl+Z / button Undo',
-      (tester) async {
-        final mockClient = MockClient((req) async {
-          if (req.url.path == '/eapi/song/lyric/v1') {
-            return http.Response(
-              jsonEncode({
-                'code': 200,
-                'lrc': {
-                  'lyric': '[00:02.00] First\r[00:06.00] Second\r[00:12.00] Third',
-                },
-              }),
-              200,
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+            await tester.pump();
+            expect(controller.isPlaying, isFalse);
+            await tester.tap(find.text('取消'));
+            await tester.pump();
+          } finally {
+            await _disposeTestTree(
+              tester,
+              controller,
+              controllerOwnedByWidget: true,
             );
           }
-          if (req.url.path == '/eapi/v3/song/detail') {
-            return http.Response(
-              jsonEncode({
-                'code': 200,
-                'songs': [
-                  {
-                    'id': 777,
-                    'name': 'Reimported Track',
-                    'ar': [
-                      {'name': 'Singer'},
-                    ],
-                    'dt': 90000,
+        },
+      );
+
+      testWidgets(
+        'Bug #4, #5 & #6: Single-tap archive switch, re-import line highlight, idle-0ms snap guard, and Ctrl+Z / button Undo',
+        (tester) async {
+          final mockClient = MockClient((req) async {
+            if (req.url.path == '/eapi/song/lyric/v1') {
+              return http.Response(
+                jsonEncode({
+                  'code': 200,
+                  'lrc': {
+                    'lyric':
+                        '[00:02.00] First\r[00:06.00] Second\r[00:12.00] Third',
                   },
-                ],
-              }),
-              200,
+                }),
+                200,
+              );
+            }
+            if (req.url.path == '/eapi/v3/song/detail') {
+              return http.Response(
+                jsonEncode({
+                  'code': 200,
+                  'songs': [
+                    {
+                      'id': 777,
+                      'name': 'Reimported Track',
+                      'ar': [
+                        {'name': 'Singer'},
+                      ],
+                      'dt': 90000,
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            if (req.url.path == '/eapi/song/enhance/player/url/v1') {
+              return http.Response(jsonEncode({'code': 200, 'data': []}), 200);
+            }
+            return http.Response('offline', 404);
+          });
+          final controller = await _initController(
+            neteaseHttpClient: mockClient,
+          );
+          try {
+            // Save two distinct archives
+            controller.updateMeta(title: 'Archive Alpha');
+            final alpha = controller.saveCurrentToArchive(
+              customName: 'Archive Alpha',
+            );
+            controller.updateMeta(title: 'Archive Beta');
+            final beta = controller.saveCurrentToArchive(
+              asNew: true,
+              customName: 'Archive Beta',
+            );
+            expect(controller.activeArchiveId, beta.id);
+            expect(controller.needsSavePromptBeforeSwitch, isFalse);
+
+            await _pumpWithViewport(
+              tester,
+              LiveCallStudioApp(controller: controller),
+              viewport: const Size(1280, 820),
+            );
+
+            // Single tap in standalone ArchiveView switches to Archive Alpha on first click!
+            final sidebar = find.byType(prism.NavigationSidebar);
+            await tester.tap(
+              find.descendant(of: sidebar, matching: find.text('存档')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 260));
+            expect(find.byType(ArchiveView), findsOneWidget);
+            await _scrollToAndTap(tester, find.text('Archive Alpha').last);
+            await tester.pump();
+            expect(controller.activeArchiveId, alpha.id);
+            expect(controller.project.meta.title, 'Archive Alpha');
+
+            // Return to DashboardView for timeline snap & undo assertions
+            await tester.tap(
+              find.descendant(of: sidebar, matching: find.text('主页')),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 260));
+
+            // Bug #5: Idle at 00:00.00 -> clicking 校时 on a later line refuses to corrupt timeline!
+            final lines = controller.sortedLines
+                .where((l) => l.kind == LyricLineKind.lyric)
+                .toList();
+            final laterLine = lines[2];
+            final originalStart = laterLine.startTimeMs;
+            expect(controller.currentTimeMs, 0);
+            controller.snapLineToCurrentTime(laterLine.id);
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == laterLine.id)
+                  .startTimeMs,
+              originalStart,
+            );
+            expect(controller.statusMessage, contains('00:00.00'));
+
+            // Seek to 15000ms -> 校时 succeeds and records undo
+            await controller.seek(15000);
+            controller.snapLineToCurrentTime(laterLine.id);
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == laterLine.id)
+                  .startTimeMs,
+              15000,
+            );
+            expect(controller.canUndo, isTrue);
+
+            // Bug #6: Undo via Ctrl+Z restores original startTimeMs
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+            await tester.pump();
+            expect(
+              controller.sortedLines
+                  .firstWhere((l) => l.id == laterLine.id)
+                  .startTimeMs,
+              originalStart,
+            );
+            expect(controller.canUndo, isFalse);
+
+            // Bug #6: Merge with next line -> Undo button restores exact original lines
+            final countBeforeMerge = controller.project.lines.length;
+            expect(controller.mergeWithNextLine(lines[0].id), isTrue);
+            await tester.pump();
+            expect(controller.project.lines.length, countBeforeMerge - 1);
+            expect(find.text('撤销'), findsOneWidget);
+
+            await _scrollToAndTap(tester, find.text('撤销'));
+            await tester.pump();
+            expect(controller.project.lines.length, countBeforeMerge);
+            expect(controller.canUndo, isFalse);
+
+            // Bug #4 re-import follow/highlight check: re-import remote track resets clock & updates playingLineId
+            await controller.seek(18000);
+            await controller.loadRemoteTrack(
+              const TrackSummary(
+                id: '777',
+                title: 'Reimported Track',
+                artist: 'Singer',
+                platform: 'netease',
+                provider: 'netease',
+                durationMs: 90000,
+              ),
+            );
+            await tester.pump();
+            expect(controller.currentTimeMs, 0);
+            expect(
+              controller.sortedLines.any((l) => l.text.original == 'Second'),
+              isTrue,
+            );
+
+            await controller.seek(7000);
+            await tester.pump();
+            final playing = controller.sortedLines.firstWhere(
+              (l) => l.id == controller.playingLineId,
+            );
+            expect(playing.text.original, 'Second');
+          } finally {
+            await _disposeTestTree(
+              tester,
+              controller,
+              controllerOwnedByWidget: true,
             );
           }
-          if (req.url.path == '/eapi/song/enhance/player/url/v1') {
-            return http.Response(jsonEncode({'code': 200, 'data': []}), 200);
-          }
-          return http.Response('offline', 404);
-        });
-        final controller = await _initController(neteaseHttpClient: mockClient);
-        try {
-          // Save two distinct archives
-          controller.updateMeta(title: 'Archive Alpha');
-          final alpha = controller.saveCurrentToArchive(customName: 'Archive Alpha');
-          controller.updateMeta(title: 'Archive Beta');
-          final beta = controller.saveCurrentToArchive(
-            asNew: true,
-            customName: 'Archive Beta',
-          );
-          expect(controller.activeArchiveId, beta.id);
-          expect(controller.needsSavePromptBeforeSwitch, isFalse);
-
-          await _pumpWithViewport(
-            tester,
-            LiveCallStudioApp(controller: controller),
-            viewport: const Size(1280, 820),
-          );
-
-          // Single tap in standalone ArchiveView switches to Archive Alpha on first click!
-          final sidebar = find.byType(prism.NavigationSidebar);
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('存档')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 260));
-          expect(find.byType(ArchiveView), findsOneWidget);
-          await _scrollToAndTap(tester, find.text('Archive Alpha').last);
-          await tester.pump();
-          expect(controller.activeArchiveId, alpha.id);
-          expect(controller.project.meta.title, 'Archive Alpha');
-
-          // Return to DashboardView for timeline snap & undo assertions
-          await tester.tap(find.descendant(of: sidebar, matching: find.text('主页')));
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 260));
-
-          // Bug #5: Idle at 00:00.00 -> clicking 校时 on a later line refuses to corrupt timeline!
-          final lines = controller.sortedLines
-              .where((l) => l.kind == LyricLineKind.lyric)
-              .toList();
-          final laterLine = lines[2];
-          final originalStart = laterLine.startTimeMs;
-          expect(controller.currentTimeMs, 0);
-          controller.snapLineToCurrentTime(laterLine.id);
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == laterLine.id)
-                .startTimeMs,
-            originalStart,
-          );
-          expect(controller.statusMessage, contains('00:00.00'));
-
-          // Seek to 15000ms -> 校时 succeeds and records undo
-          await controller.seek(15000);
-          controller.snapLineToCurrentTime(laterLine.id);
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == laterLine.id)
-                .startTimeMs,
-            15000,
-          );
-          expect(controller.canUndo, isTrue);
-
-          // Bug #6: Undo via Ctrl+Z restores original startTimeMs
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.keyZ);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.keyZ);
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-          await tester.pump();
-          expect(
-            controller.sortedLines
-                .firstWhere((l) => l.id == laterLine.id)
-                .startTimeMs,
-            originalStart,
-          );
-          expect(controller.canUndo, isFalse);
-
-          // Bug #6: Merge with next line -> Undo button restores exact original lines
-          final countBeforeMerge = controller.project.lines.length;
-          expect(controller.mergeWithNextLine(lines[0].id), isTrue);
-          await tester.pump();
-          expect(controller.project.lines.length, countBeforeMerge - 1);
-          expect(find.text('撤销'), findsOneWidget);
-
-          await _scrollToAndTap(tester, find.text('撤销'));
-          await tester.pump();
-          expect(controller.project.lines.length, countBeforeMerge);
-          expect(controller.canUndo, isFalse);
-
-          // Bug #4 re-import follow/highlight check: re-import remote track resets clock & updates playingLineId
-          await controller.seek(18000);
-          await controller.loadRemoteTrack(
-            const TrackSummary(
-              id: '777',
-              title: 'Reimported Track',
-              artist: 'Singer',
-              platform: 'netease',
-              provider: 'netease',
-              durationMs: 90000,
-            ),
-          );
-          await tester.pump();
-          expect(controller.currentTimeMs, 0);
-          expect(controller.sortedLines.any((l) => l.text.original == 'Second'), isTrue);
-
-          await controller.seek(7000);
-          await tester.pump();
-          final playing = controller.sortedLines.firstWhere(
-            (l) => l.id == controller.playingLineId,
-          );
-          expect(playing.text.original, 'Second');
-        } finally {
-          await _disposeTestTree(
-            tester,
-            controller,
-            controllerOwnedByWidget: true,
-          );
-        }
-      },
-    );
-  });
+        },
+      );
+    },
+  );
 }
