@@ -553,8 +553,12 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
 
-          await tester.ensureVisible(find.textContaining('首拍 '));
-          await tester.tap(find.textContaining('首拍 '));
+          final tools = find.byKey(const ValueKey('mobile-tools-toggle-card'));
+          await tester.ensureVisible(tools);
+          await tester.tap(tools);
+          await tester.pump();
+          await tester.scrollUntilVisible(find.text('首拍偏移'), 200, scrollable: find.byType(Scrollable).first);
+          await tester.tap(find.text('首拍偏移'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 250));
 

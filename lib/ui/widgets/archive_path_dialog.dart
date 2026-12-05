@@ -5,8 +5,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:prism_ui/prism_ui.dart';
 import '../../platform/app_platform.dart';
 import '../../state/callbook_controller.dart';
-import '../theme/app_tokens.dart';
 import 'app_dialog.dart';
+
+String? displayArchivePath(String? path) =>
+    AppPlatform.isWindows ? path?.replaceAll('/', '\\') : path;
 
 Future<void> openArchiveDirectory(String path) async {
   if (AppPlatform.isWindows) {
@@ -65,42 +67,71 @@ Future<void> showArchivePathDialog(
               Text(
                 AppPlatform.isWeb
                     ? '当前平台使用浏览器本地存储'
-                    : c.archiveRootPath ?? '本地存储',
+                    : displayArchivePath(c.archiveRootPath) ?? '本地存储',
               ),
               if (!AppPlatform.isWeb) ...[
-                for (final option in [true, false])
+                const SizedBox(height: 12),
+                for (final option in [true, false]) ...[
                   Card(
                     onPressed: busy
                         ? null
                         : () => update(() => migrate = option),
-                    radius: AppTokens.radiusCard,
+                    shape: AppShape.all(10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    isSelected: migrate == option,
                     child: Row(
                       children: [
                         Checkbox(
+                          isCircle: true,
                           value: migrate == option,
                           onChanged: busy
                               ? null
                               : (_) => update(() => migrate = option),
                         ),
                         Expanded(
-                          child: Text(
-                            option
-                                ? '迁移现有存档到新路径（${c.folders.length} 个文件夹、${c.archives.length} 首）'
-                                : '直接读取新路径已有存档',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                option ? '迁移现有存档到新路径' : '直接读取新路径已有存档',
+                                style: AppTextStyle.subheadline.of(
+                                  ctx,
+                                  emphasized: true,
+                                ),
+                              ),
+                              if (option)
+                                Text(
+                                  '${c.folders.length} 个文件夹 · ${c.archives.length} 首',
+                                  style: AppTextStyle.caption1
+                                      .of(ctx)
+                                      .copyWith(
+                                        color: ctx.colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 8),
+                ],
+                const SizedBox(height: 4),
                 TonalButton(
                   label: AppPlatform.isAndroid ? '应用内部文档目录' : '恢复默认目录',
                   onPressed: busy ? null : () => change('default'),
                 ),
-                if (AppPlatform.isAndroid)
+                if (AppPlatform.isAndroid) ...[
+                  const SizedBox(height: 8),
                   TonalButton(
                     label: '应用专属外部目录',
                     onPressed: busy ? null : () => change('external'),
                   ),
+                ],
+                const SizedBox(height: 8),
                 TonalButton(
                   label: '选择自定义目录',
                   onPressed: busy ? null : () => change('custom'),

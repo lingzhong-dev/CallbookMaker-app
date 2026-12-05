@@ -7,6 +7,7 @@ import '../../data/default_songs.dart';
 import '../../state/callbook_controller.dart';
 import '../theme/app_tokens.dart';
 import 'archive_switcher_dialog.dart';
+import 'batch_panels.dart';
 import 'app_dialog.dart';
 import 'callbook_glyphs.dart';
 
@@ -14,12 +15,16 @@ Future<void> showAudioSourceModal(
   BuildContext context,
   CallbookController controller,
 ) async {
-  await showAppAdaptiveSheetOrDialog<void>(
+  final openPlaylist = await showAppAdaptiveSheetOrDialog<bool>(
     context: context,
     dialogBuilder: (dialogCtx) => AlertDialog(
       title: '音源与歌词导入',
       hasFields: true,
       actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogCtx, true),
+          child: const Text('批量导入歌单'),
+        ),
         TextButton(
           onPressed: () => Navigator.of(dialogCtx).pop(),
           child: const Text('关闭'),
@@ -54,6 +59,7 @@ Future<void> showAudioSourceModal(
                       .copyWith(color: sheetCtx.colorScheme.onSurface),
                 ),
               ),
+              _playlistButton(() => Navigator.pop(sheetCtx, true)),
               Semantics(
                 button: true,
                 label: '关闭音源面板',
@@ -88,7 +94,17 @@ Future<void> showAudioSourceModal(
       ],
     ),
   );
+  if (openPlaylist == true && context.mounted) {
+    await showBatchImport(context, controller);
+  }
 }
+
+Widget _playlistButton(VoidCallback onPressed) => TonalButton(
+  size: TonalButtonSize.compact,
+  glyph: CallbookGlyphs.playlistImport,
+  label: '批量导入歌单',
+  onPressed: onPressed,
+);
 
 class AudioSourcePanel extends StatefulWidget {
   const AudioSourcePanel({
@@ -202,6 +218,8 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                           .copyWith(color: scheme.onSurface),
                     ),
                   ),
+                  _playlistButton(() => showBatchImport(context, c)),
+                  const SizedBox(width: 6),
                   TonalChip(
                     label: '直接连接',
                     color: scheme.primaryContainer,
@@ -234,9 +252,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                   children: [
                     Text(
                       '已过滤 ${c.restorableCreditLines.length} 行片头制作信息',
-                      style: AppTextStyle.caption1.of(context).copyWith(
-                        color: scheme.onSecondaryContainer,
-                      ),
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: scheme.onSecondaryContainer),
                     ),
                     TonalChip(
                       label: '恢复被过滤的制作信息行',
@@ -290,9 +308,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
           const SizedBox(height: 6),
           Text(
             '直接连接网易云已就绪（游客模式可直接检索公开曲目与歌词；如需 VIP/完整音源可在下方粘贴 Cookie）。',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
         ] else if (_searchSource == 'qqmusic') ...[
           const SizedBox(height: 6),
@@ -300,9 +318,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             c.gatewayStatus.qqCookieConfigured
                 ? 'QQ 音乐直连已配置 Cookie：支持曲目搜索、原词、中文翻译与完整音频取流（未确认完整音频时不装配试听片段）。'
                 : 'QQ 音乐游客直连支持搜索、原词、中文翻译与免费全曲播放；VIP 曲目可在「更多 → 网关配置」粘贴 QQ Cookie 解锁，或搭配本地音频。',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
         const SizedBox(height: 10),
@@ -311,9 +329,7 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             Expanded(
               child: TextField(
                 controller: _searchCtrl,
-                decoration: const InputDecoration(
-                  hintText: '输入歌名或歌手...',
-                ),
+                decoration: const InputDecoration(hintText: '输入歌名或歌手...'),
                 onSubmitted: (q) => c.searchTracks(q, source: _searchSource),
               ),
             ),
@@ -321,10 +337,8 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             FilledButton(
               onPressed: c.isSearching
                   ? null
-                  : () => c.searchTracks(
-                      _searchCtrl.text,
-                      source: _searchSource,
-                    ),
+                  : () =>
+                        c.searchTracks(_searchCtrl.text, source: _searchSource),
               child: Text(c.isSearching ? '检索...' : '搜索'),
             ),
           ],
@@ -334,10 +348,7 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
           for (var i = 0; i < 3; i++)
             Container(
               margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 10,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: ShapeDecoration(
                 color: scheme.surfaceContainerLow,
                 shape: AppShape.lg,
@@ -363,10 +374,12 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             padding: const EdgeInsets.only(bottom: 6),
             child: Text(
               '共 ${c.searchResults.length} 首结果${c.searchResults.length > 5 ? "（可上下滚动浏览）" : ""}',
-              style: AppTextStyle.caption2.of(context).copyWith(
-                color: scheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
             ),
           ),
           ConstrainedBox(
@@ -408,9 +421,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                               '${track.artist} · ${track.platform}${track.bpm != null ? " · ${track.bpm} BPM" : ""}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: AppTextStyle.caption1.of(context).copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              style: AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: scheme.onSurfaceVariant),
                             ),
                           ],
                         ),
@@ -464,13 +477,46 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             ),
             child: Text(
               c.lastSearchFeedback,
-              style: AppTextStyle.caption1.of(context).copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
         ],
       ],
+    );
+  }
+
+  Widget _lrcOption(
+    BuildContext context,
+    String label,
+    bool value,
+    ValueChanged<bool> onChanged, {
+    String? semanticLabel,
+  }) {
+    return PressSurface(
+      fill: const Color(0x00000000),
+      shape: AppShape.all(10),
+      tapTarget: AppTokens.minTapTargetSize,
+      onPressed: () => onChanged(!value),
+      child: Row(
+        children: [
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            semanticLabel: semanticLabel ?? label,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -502,70 +548,25 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: PressSurface(
-                fill: const Color(0x00000000),
-                shape: AppShape.sm,
-                tapTarget: AppTokens.minTapTargetSize,
-                onPressed: () =>
-                    setState(() => _forceJapaneseRuby = !_forceJapaneseRuby),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Switch(
-                      value: _forceJapaneseRuby,
-                      onChanged: (v) =>
-                          setState(() => _forceJapaneseRuby = v),
-                      semanticLabel: '强制日语注音',
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '强制日语注音',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.caption1.of(context).copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () =>
-                  setState(() => _showTranslationBox = !_showTranslationBox),
-              child: Text(_showTranslationBox ? '收起翻译框' : '+ 中文翻译 LRC'),
-            ),
-          ],
+        _lrcOption(
+          context,
+          '强制日语注音',
+          _forceJapaneseRuby,
+          (value) => setState(() => _forceJapaneseRuby = value),
         ),
-        PressSurface(
-          fill: const Color(0x00000000),
-          shape: AppShape.sm,
-          tapTarget: AppTokens.minTapTargetSize,
-          onPressed: () => c.setFilterLrcHeaderCredits(!c.filterLrcHeaderCredits),
-          child: Row(
-            children: [
-              Switch(
-                value: c.filterLrcHeaderCredits,
-                onChanged: c.setFilterLrcHeaderCredits,
-                semanticLabel: '过滤片头制作信息',
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '过滤片头制作信息（仅前 10 行且在前 20 秒内）',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.caption1.of(context).copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
+        _lrcOption(
+          context,
+          '过滤片头制作信息（仅前 10 行且在前 20 秒内）',
+          c.filterLrcHeaderCredits,
+          c.setFilterLrcHeaderCredits,
+          semanticLabel: '过滤片头制作信息',
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () =>
+                setState(() => _showTranslationBox = !_showTranslationBox),
+            child: Text(_showTranslationBox ? '收起翻译框' : '+ 中文翻译 LRC'),
           ),
         ),
         if (_showTranslationBox) ...[
@@ -574,9 +575,7 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
             controller: _transCtrl,
             maxLines: 2,
             minLines: 2,
-            decoration: const InputDecoration(
-              hintText: '粘贴中文翻译 LRC（按时间戳对齐）',
-            ),
+            decoration: const InputDecoration(hintText: '粘贴中文翻译 LRC（按时间戳对齐）'),
           ),
         ],
         const SizedBox(height: 8),
@@ -591,14 +590,15 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
               Expanded(
                 child: Text(
                   '导入后将自动识别前奏 / 间奏 / 尾奏',
-                  style: AppTextStyle.caption2.of(context).copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyle.caption2
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
                 ),
               ),
               Text(
                 '${introSec}s / ${interSec}s / ${outroSec}s',
-                style: AppTextStyle.caption2.of(context, emphasized: true)
+                style: AppTextStyle.caption2
+                    .of(context, emphasized: true)
                     .copyWith(
                       fontFamily: 'GoogleSans',
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -629,9 +629,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
       children: [
         Text(
           '内置 3 首无预设 Call 的精选模板曲目，载入后会尝试自动匹配在线试听音源，亦可配合节拍器直接编写演练。',
-          style: AppTextStyle.caption1.of(context).copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 10),
         for (var i = 0; i < defaultSongs.length; i++) ...[
@@ -677,9 +677,9 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                           spec.subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.caption1.of(context).copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
                         ),
                       ],
                     ),
@@ -687,9 +687,7 @@ class _AudioSourcePanelState extends State<AudioSourcePanel> {
                   const SizedBox(width: 8),
                   TonalChip(
                     label: isCurrent ? '重新载入' : '载入曲目',
-                    color: isCurrent
-                        ? scheme.primary
-                        : scheme.primaryContainer,
+                    color: isCurrent ? scheme.primary : scheme.primaryContainer,
                     foregroundColor: isCurrent
                         ? scheme.onPrimary
                         : scheme.onPrimaryContainer,

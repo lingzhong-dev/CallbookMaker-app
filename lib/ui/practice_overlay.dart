@@ -17,6 +17,7 @@ import 'widgets/beat_dots_indicator.dart';
 import 'widgets/call_badge_pill.dart';
 import 'widgets/callbook_glyphs.dart';
 import 'widgets/continuous_auto_scroller.dart';
+import 'widgets/playback_rate_menu.dart';
 import 'widgets/ruby_lyric_text.dart';
 import 'widgets/scalloped_orb_button.dart';
 import 'widgets/scroll_to_top_button.dart';
@@ -599,21 +600,7 @@ class _PracticeOverlayState extends State<PracticeOverlay>
                         ),
                       ],
                     );
-                    final speedChips = ListenableBuilder(
-                      listenable: c.playbackListenable,
-                      builder: (context, _) => SizedBox(
-                        width: 174,
-                        child: SegmentedControl<double>(
-                          segments: const [
-                            (0.75, '0.75x'),
-                            (1.0, '1.0x'),
-                            (1.25, '1.25x'),
-                          ],
-                          value: c.playbackRate,
-                          onChanged: c.setPlaybackRate,
-                        ),
-                      ),
-                    );
+                    final speedMenu = PlaybackRateMenu(controller: c);
 
                     if (constraints.maxWidth < 540) {
                       return Column(
@@ -621,7 +608,7 @@ class _PracticeOverlayState extends State<PracticeOverlay>
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [clockText, speedChips],
+                            children: [clockText, speedMenu],
                           ),
                           const SizedBox(height: 8),
                           Center(child: transportButtons),
@@ -634,7 +621,7 @@ class _PracticeOverlayState extends State<PracticeOverlay>
                       children: [
                         clockText,
                         transportButtons,
-                        speedChips,
+                        speedMenu,
                       ],
                     );
                   },

@@ -260,12 +260,15 @@ void main() {
           expect(captured, isEmpty);
           expect(tester.takeException(), isNull);
           expect(find.byType(prism.NavigationSidebar), findsOneWidget);
-          expect(find.text('1.1×'), findsOneWidget);
+          expect(find.text('倍速'), findsOneWidget);
 
           await _scrollToAndTap(tester, find.text('4/4'));
           expect(controller.project.meta.timeSignature, '3/4');
 
-          await _scrollToAndTap(tester, find.text('1.1×'));
+          await _scrollToAndTap(tester, find.text('倍速'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('1.1×'));
+          await tester.pumpAndSettle();
           expect(controller.playbackRate, 1.1);
           expect(captured, isEmpty);
           expect(tester.takeException(), isNull);

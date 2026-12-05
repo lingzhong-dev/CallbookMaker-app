@@ -422,6 +422,7 @@ class _ExportViewState extends State<ExportView> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               FilledButton.icon(
                 onPressed: _exportingPng ? null : _exportCallbookPng,
@@ -434,6 +435,8 @@ class _ExportViewState extends State<ExportView> {
                 onPressed: _exportingXlsx ? null : _exportXlsx,
               ),
               TonalButton(
+                size: TonalButtonSize.compact,
+                glyph: CallbookGlyphs.batchExport,
                 label: '批量导出',
                 onPressed: () => showBatchExport(context, c, c.sortedArchives),
               ),

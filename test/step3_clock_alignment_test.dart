@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:live_call_studio/main.dart';
 import 'package:live_call_studio/models/callbook_models.dart';
 import 'package:live_call_studio/services/audio_metronome_service.dart';
 import 'package:live_call_studio/services/project_storage.dart';
@@ -474,6 +475,25 @@ void main() {
   });
 
   group('Step 03 Dashboard & MoreView Alignment UI', () {
+    testWidgets('playback speed menu selects a rate and restores normal speed', (tester) async {
+      final controller = await createTestCallbookController(enableAudioOutput: false);
+      await tester.pumpWidget(LiveCallStudioApp(controller: controller));
+      await tester.pumpAndSettle();
+      expect(find.text('1.5×'), findsNothing);
+      await tester.tap(find.text('倍速'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.5×').last);
+      await tester.pumpAndSettle();
+      expect(controller.playbackRate, 1.5);
+      expect(find.text('1.5×'), findsOneWidget);
+      await tester.tap(find.text('1.5×'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1×').last);
+      await tester.pumpAndSettle();
+      expect(controller.playbackRate, 1);
+      expect(find.text('倍速'), findsOneWidget);
+    });
+
     testWidgets(
       'DashboardView Tap candidate bar, lock BPM mode, set-beat-1, ±half-beat, and ms fine-tune work without overflow',
       (tester) async {
@@ -498,6 +518,7 @@ void main() {
           await tester.pump();
           expect(tester.takeException(), isNull);
 
+          expect(find.text('首拍偏移'), findsNothing);
           // On mobile (<600px), secondary cards (including BPM Tap card) start collapsed.
           final toolsToggle = find.byKey(
             const ValueKey('mobile-tools-toggle-card'),
@@ -559,17 +580,8 @@ void main() {
           expect(find.text('应用 BPM'), findsNothing);
 
           // Expand offset tools and exercise controls.
-          await tester.scrollUntilVisible(
-            find.textContaining('首拍 '),
-            -200,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await Scrollable.ensureVisible(
-            tester.element(find.textContaining('首拍 ')),
-            alignment: 0.5,
-          );
-          await tester.pump();
-          await tester.tap(find.textContaining('首拍 '));
+          await scrollCentered(find.text('首拍偏移'));
+          await tester.tap(find.text('首拍偏移'));
           await tester.pump();
           expect(find.text('设当前为第 1 拍'), findsOneWidget);
           expect(find.text('锁定 BPM 仅校准首拍'), findsOneWidget);

@@ -520,10 +520,11 @@ class _ArchiveViewState extends State<ArchiveView> {
                 TextButton(onPressed: _finish, child: const Text('完成')),
               ] else ...[
                 action('新建文件夹', CallbookGlyphs.newFolder, () => _folderName(c)),
-                action(
-                  '批量导入歌单',
-                  CallbookGlyphs.playlistImport,
-                  () => showBatchImport(context, c),
+                TonalButton(
+                  size: TonalButtonSize.compact,
+                  label: '批量导入歌单',
+                  glyph: CallbookGlyphs.playlistImport,
+                  onPressed: () => showBatchImport(context, c),
                 ),
                 action(
                   '多选',
@@ -535,12 +536,15 @@ class _ArchiveViewState extends State<ArchiveView> {
           ),
           Row(
             children: [
-              const GlyphIcon(CallbookGlyphs.storagePath, size: 16),
+              const SizedBox(width: 14),
+              const GlyphIcon(CallbookGlyphs.storagePath, size: 18),
+              const SizedBox(width: 8),
               Expanded(
                 child: LayoutBuilder(
                   builder: (_, box) {
                     final raw =
-                        path ?? (AppPlatform.isWeb ? '当前平台使用浏览器本地存储' : '本地存储');
+                        displayArchivePath(path) ??
+                        (AppPlatform.isWeb ? '当前平台使用浏览器本地存储' : '本地存储');
                     final n = (box.maxWidth / 8).floor().clamp(
                       6,
                       raw.length + 6,
@@ -581,7 +585,8 @@ class _ArchiveViewState extends State<ArchiveView> {
                           : 2,
                       mainAxisSpacing: 6,
                       crossAxisSpacing: 6,
-                      mainAxisExtent: 80,
+                      mainAxisExtent:
+                          60 + MediaQuery.textScalerOf(context).scale(18),
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       children: [for (final f in c.folders) _folderCard(c, f)],
@@ -611,23 +616,41 @@ class _ArchiveViewState extends State<ArchiveView> {
       menuItems: menu,
       child: Card(
         radius: AppTokens.radiusCard,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         onPressed: () => c.openFolder(f.id),
-        child: Row(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const GlyphIcon(CallbookGlyphs.folder, size: 18),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text('${entries.length} 首'),
-                ],
-              ),
+            Row(
+              children: [
+                const GlyphIcon(CallbookGlyphs.folder, size: 18),
+                const Spacer(),
+                _menu(menu),
+              ],
             ),
-            _menu(menu),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    f.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.subheadline.of(
+                      context,
+                      emphasized: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${entries.length} 首',
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: context.colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
           ],
         ),
       ),

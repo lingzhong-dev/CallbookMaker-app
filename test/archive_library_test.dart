@@ -18,6 +18,7 @@ import 'package:live_call_studio/services/project_storage.dart';
 import 'package:live_call_studio/services/qqmusic_direct_client.dart';
 import 'package:live_call_studio/state/callbook_controller.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
+import 'package:live_call_studio/ui/widgets/audio_source_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/mock_audioplayers_harness.dart';
 
@@ -338,6 +339,35 @@ void main() {
     },
   );
   for (final width in [390.0, 1100.0]) {
+    testWidgets('switch archives from the playback card ($width)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = await createTestCallbookController(enableAudioOutput: false);
+      final target = await c.saveProjectToArchiveEntry(entry('a').project);
+      c.updateMeta(title: '未保存的排练');
+      c.setRoute(StudioRoute.dashboard);
+      await tester.pumpWidget(LiveCallStudioApp(controller: c));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('切换存档'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('切换到此存档'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消').last);
+      await tester.pumpAndSettle();
+      expect(c.project.meta.title, '未保存的排练');
+      await tester.tap(find.text('切换到此存档'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存并继续'));
+      await tester.pumpAndSettle();
+      expect(c.activeArchiveId, target.id);
+      expect(c.project.meta.title, 'Song');
+      expect(c.archives.any((a) => a.project.meta.title == '未保存的排练'), isTrue);
+      expect(c.route, StudioRoute.dashboard);
+    });
     testWidgets(
       'archive folder navigation, selection dock and batch panels ($width)',
       (tester) async {
@@ -348,9 +378,18 @@ void main() {
         final c = await createTestCallbookController(enableAudioOutput: false);
         final f = await c.createFolder('演出');
         await c.saveProjectToArchiveEntry(entry('a').project, folderId: f.id);
+        await c.saveProjectToArchiveEntry(
+          entry('b').project,
+          customName: '根目录示例',
+        );
         c.setRoute(StudioRoute.archive);
         await tester.pumpWidget(LiveCallStudioApp(controller: c));
         await tester.pumpAndSettle();
+        final folderLeft = tester.getTopLeft(find.text('演出')).dx;
+        expect(
+          folderLeft,
+          closeTo(tester.getTopLeft(find.text('根目录示例')).dx, 1),
+        );
         await tester.tap(find.text('演出'));
         await tester.pumpAndSettle();
         expect(find.text('← 全部存档 / 演出'), findsOneWidget);
@@ -365,10 +404,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('完成'));
         await tester.pumpAndSettle();
-        final importButton = find.byWidgetPredicate(
-          (w) => w is prism.IconButton && w.tooltip == '批量导入歌单',
-        );
-        await tester.tap(importButton);
+        await tester.tap(find.text('批量导入歌单'));
         await tester.pumpAndSettle();
         expect(find.text('预览曲目'), findsOneWidget);
         await tester.tap(find.text('文本歌单'));
@@ -379,6 +415,26 @@ void main() {
         );
         await tester.tap(find.text('关闭').last);
         await tester.pumpAndSettle();
+        final host = tester.element(find.text('更改'));
+        final source = showAudioSourceModal(host, c);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('本地音轨 + LRC').last);
+        await tester.pumpAndSettle();
+        final switches = find.descendant(
+          of: find.byType(AudioSourcePanel).last,
+          matching: find.byType(prism.Switch),
+        );
+        expect(switches, findsNWidgets(2));
+        expect(
+          tester.getTopLeft(switches.first).dx,
+          closeTo(tester.getTopLeft(switches.last).dx, 0.5),
+        );
+        await tester.tap(find.text('批量导入歌单').last);
+        await tester.pumpAndSettle();
+        expect(find.text('预览曲目'), findsOneWidget);
+        await tester.tap(find.text('关闭').last);
+        await tester.pumpAndSettle();
+        await source;
       },
     );
   }

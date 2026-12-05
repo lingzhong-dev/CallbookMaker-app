@@ -13,7 +13,9 @@ import '../utils/lrc_ruby_parser.dart';
 import 'theme/app_motion.dart';
 import 'theme/app_tokens.dart';
 import 'widgets/app_dialog.dart';
+import 'widgets/archive_switcher_dialog.dart';
 import 'widgets/audio_source_panel.dart';
+import 'widgets/playback_rate_menu.dart';
 import 'widgets/beat_dots_indicator.dart';
 import 'widgets/callbook_glyphs.dart';
 import 'widgets/continuous_auto_scroller.dart';
@@ -779,12 +781,11 @@ class _DashboardViewState extends State<DashboardView> {
     final sourceModeLabel = c.project.meta.audioUrl.isNotEmpty
         ? (c.project.meta.platform == 'local' ? '本地音频' : '在线音源')
         : '节拍器演练';
-    final offsetMs = c.project.meta.offsetMs;
 
     return Card(
       inert: true,
       radius: AppTokens.radiusCard,
-      padding: const EdgeInsets.all(AppTokens.s16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -824,7 +825,7 @@ class _DashboardViewState extends State<DashboardView> {
                           curve: AppMotion.curveEffects,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
-                            vertical: 4,
+                            vertical: 2,
                           ),
                           decoration: ShapeDecoration(
                             color: playingBg,
@@ -865,7 +866,7 @@ class _DashboardViewState extends State<DashboardView> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -884,47 +885,51 @@ class _DashboardViewState extends State<DashboardView> {
                       ),
                       onSubmitted: (_) => _commitTitle(),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _artistCtrl,
-                            focusNode: _artistFocus,
-                            style: AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: scheme.onSurfaceVariant),
-                            decoration: const InputDecoration.collapsed(
-                              hintText: '歌手 / 企划',
-                            ),
-                            onSubmitted: (_) => _commitArtist(),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        TonalChip(
-                          label: '切换曲库 / 导入',
-                          color: scheme.surfaceContainerHigh,
-                          foregroundColor: scheme.primary,
-                          onPressed: () => showAudioSourceModal(context, c),
-                        ),
-                      ],
+                    TextField(
+                      controller: _artistCtrl,
+                      focusNode: _artistFocus,
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                      decoration: const InputDecoration.collapsed(
+                        hintText: '歌手 / 企划',
+                      ),
+                      onSubmitted: (_) => _commitArtist(),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 6),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TonalChip(
+                    label: '切换存档',
+                    color: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    onPressed: () => showArchiveQuickSwitchDialog(context, c),
+                  ),
+                  const SizedBox(height: 4),
+                  TonalChip(
+                    label: '切换曲库 / 导入',
+                    color: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.primary,
+                    onPressed: () => showAudioSourceModal(context, c),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 8),
               ListenableBuilder(
                 listenable: c.playbackListenable,
                 builder: (context, _) => ScallopedOrbButton(
                   running: c.isPlaying,
-                  size: 58,
+                  size: 48,
                   onToggle: c.togglePlay,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 4),
           ListenableBuilder(
             listenable: c.playbackListenable,
             builder: (context, _) {
@@ -933,198 +938,50 @@ class _DashboardViewState extends State<DashboardView> {
                 0.0,
                 safeDuration,
               );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              final clockStyle = AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(
+                    fontFamily: 'GoogleSans',
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: scheme.onSurfaceVariant,
+                  );
+              return Row(
                 children: [
-                  Slider(
-                    value: clampedPos,
-                    min: 0,
-                    max: safeDuration,
-                    onChanged: (v) => c.seek(v.round()),
+                  Text(formatMsToClock(c.currentTimeMs), style: clockStyle),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Slider(
+                      value: clampedPos,
+                      min: 0,
+                      max: safeDuration,
+                      onChanged: (v) => c.seek(v.round()),
+                    ),
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        formatMsToClock(c.currentTimeMs),
-                        style: AppTextStyle.caption1
-                            .of(context)
-                            .copyWith(
-                              fontFamily: 'GoogleSans',
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: scheme.onSurfaceVariant,
-                            ),
-                      ),
-                      Text(
-                        formatMsToClock(safeDuration.round()),
-                        style: AppTextStyle.caption1
-                            .of(context)
-                            .copyWith(
-                              fontFamily: 'GoogleSans',
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                              color: scheme.onSurfaceVariant,
-                            ),
-                      ),
-                    ],
+                  const SizedBox(width: 8),
+                  Text(
+                    formatMsToClock(safeDuration.round()),
+                    style: clockStyle,
                   ),
                 ],
               );
             },
           ),
-          const SizedBox(height: 10),
           const Divider(height: 1),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '播放倍速与校准偏移',
-                  style: AppTextStyle.caption1
-                      .of(context, emphasized: true)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-              TonalChip(
-                label:
-                    '首拍 ${offsetMs > 0 ? "+" : ""}${offsetMs}ms ${_showOffsetTools ? "▴" : "▾"}',
-                color: scheme.surfaceContainerHigh,
-                foregroundColor: scheme.onSurface,
-                onPressed: () =>
-                    setState(() => _showOffsetTools = !_showOffsetTools),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ListenableBuilder(
-            listenable: c.playbackListenable,
-            builder: (context, _) => SegmentedControl<double>(
-              segments: const [
-                (0.5, '0.5×'),
-                (0.75, '0.75×'),
-                (1.0, '1.0×'),
-                (1.1, '1.1×'),
-                (1.25, '1.25×'),
-              ],
-              value: c.playbackRate,
-              onChanged: c.setPlaybackRate,
-            ),
-          ),
-          if (_showOffsetTools) ...[
-            const SizedBox(height: 8),
-            ListenableBuilder(
-              listenable: c.alignmentListenable,
-              builder: (context, _) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      for (final delta in const [-100, -20]) ...[
-                        Expanded(
-                          child: _OffsetChipButton(
-                            label: '$delta',
-                            color: scheme.surfaceContainerLow,
-                            foreground: scheme.onSurface,
-                            onTap: () => c.adjustOffset(delta),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                      Expanded(
-                        child: _OffsetChipButton(
-                          label: '归零',
-                          color: scheme.surfaceContainerLow,
-                          foreground: scheme.onSurfaceVariant,
-                          onTap: () => c.setOffset(0),
-                        ),
-                      ),
-                      for (final delta in const [20, 100]) ...[
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: _OffsetChipButton(
-                            label: '+$delta',
-                            color: scheme.surfaceContainerLow,
-                            foreground: scheme.onSurface,
-                            onTap: () => c.adjustOffset(delta),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      for (final delta in const [-10, -1, 1, 10]) ...[
-                        if (delta != -10) const SizedBox(width: 6),
-                        Expanded(
-                          child: _OffsetChipButton(
-                            label: delta > 0 ? '+$delta' : '$delta',
-                            color: scheme.surfaceContainerLow,
-                            foreground: scheme.onSurface,
-                            onTap: () => c.adjustOffset(delta),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      TonalChip(
-                        label: '−半拍',
-                        color: scheme.surfaceContainerHigh,
-                        foregroundColor: scheme.onSurface,
-                        onPressed: () => c.nudgeOffsetHalfBeat(-1),
-                      ),
-                      TonalChip(
-                        label: '+半拍',
-                        color: scheme.surfaceContainerHigh,
-                        foregroundColor: scheme.onSurface,
-                        onPressed: () => c.nudgeOffsetHalfBeat(1),
-                      ),
-                      TonalChip(
-                        label: '设当前为第 1 拍',
-                        color: scheme.primaryContainer,
-                        foregroundColor: scheme.onPrimaryContainer,
-                        onPressed: c.setCurrentTimeAsBeatOne,
-                      ),
-                      _DisplayFilterChip(
-                        label: '锁定 BPM 仅校准首拍',
-                        selected: c.lockBpmCalibrateDownbeat,
-                        onPressed: () => c.setLockBpmCalibrateDownbeat(
-                          !c.lockBpmCalibrateDownbeat,
-                        ),
-                      ),
-                      TonalChip(
-                        label: '首拍辅助分析',
-                        color: scheme.secondaryContainer,
-                        foregroundColor: scheme.onSecondaryContainer,
-                        onPressed: () => _showDownbeatAnalyzerModal(context, c),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Wrap(
-            spacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 5,
             runSpacing: 6,
             children: [
+              PlaybackRateMenu(controller: c),
               _DisplayFilterChip(
-                label: '日语注音 (Furigana)',
+                label: '日语注音',
                 selected: c.displayLayers.showRuby,
                 onPressed: () =>
                     c.updateDisplayLayers(showRuby: !c.displayLayers.showRuby),
               ),
               _DisplayFilterChip(
-                label: '罗马音 (Romaji)',
+                label: '罗马音',
                 selected: c.displayLayers.showRomaji,
                 onPressed: () => c.updateDisplayLayers(
                   showRomaji: !c.displayLayers.showRomaji,
@@ -1596,6 +1453,147 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
+  Widget _buildOffsetCalibration(
+    BuildContext context,
+    CallbookController c,
+    ColorScheme scheme,
+  ) {
+    final offset = c.project.meta.offsetMs;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          expanded: _showOffsetTools,
+          button: true,
+          child: PressSurface(
+            fill: scheme.surfaceContainerLow,
+            shape: AppShape.all(10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            onPressed: () =>
+                setState(() => _showOffsetTools = !_showOffsetTools),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '首拍偏移',
+                    style: AppTextStyle.caption1
+                        .of(context, emphasized: true)
+                        .copyWith(color: scheme.onSurface),
+                  ),
+                ),
+                Text(
+                  '${offset > 0 ? "+" : ""}$offset ms',
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(width: 6),
+                RotatedBox(
+                  quarterTurns: _showOffsetTools ? 2 : 0,
+                  child: GlyphIcon(
+                    Glyphs.chevronDown,
+                    size: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_showOffsetTools) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final delta in const [-100, -20]) ...[
+                Expanded(
+                  child: _OffsetChipButton(
+                    label: '$delta',
+                    color: scheme.surfaceContainerLow,
+                    foreground: scheme.onSurface,
+                    onTap: () => c.adjustOffset(delta),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: _OffsetChipButton(
+                  label: '归零',
+                  color: scheme.surfaceContainerLow,
+                  foreground: scheme.onSurfaceVariant,
+                  onTap: () => c.setOffset(0),
+                ),
+              ),
+              for (final delta in const [20, 100]) ...[
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _OffsetChipButton(
+                    label: '+$delta',
+                    color: scheme.surfaceContainerLow,
+                    foreground: scheme.onSurface,
+                    onTap: () => c.adjustOffset(delta),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              for (final delta in const [-10, -1, 1, 10]) ...[
+                if (delta != -10) const SizedBox(width: 6),
+                Expanded(
+                  child: _OffsetChipButton(
+                    label: delta > 0 ? '+$delta' : '$delta',
+                    color: scheme.surfaceContainerLow,
+                    foreground: scheme.onSurface,
+                    onTap: () => c.adjustOffset(delta),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              TonalChip(
+                label: '−半拍',
+                color: scheme.surfaceContainerHigh,
+                foregroundColor: scheme.onSurface,
+                onPressed: () => c.nudgeOffsetHalfBeat(-1),
+              ),
+              TonalChip(
+                label: '+半拍',
+                color: scheme.surfaceContainerHigh,
+                foregroundColor: scheme.onSurface,
+                onPressed: () => c.nudgeOffsetHalfBeat(1),
+              ),
+              TonalChip(
+                label: '设当前为第 1 拍',
+                color: scheme.primaryContainer,
+                foregroundColor: scheme.onPrimaryContainer,
+                onPressed: c.setCurrentTimeAsBeatOne,
+              ),
+              _DisplayFilterChip(
+                label: '锁定 BPM 仅校准首拍',
+                selected: c.lockBpmCalibrateDownbeat,
+                onPressed: () =>
+                    c.setLockBpmCalibrateDownbeat(!c.lockBpmCalibrateDownbeat),
+              ),
+              TonalChip(
+                label: '首拍辅助分析',
+                color: scheme.secondaryContainer,
+                foregroundColor: scheme.onSecondaryContainer,
+                onPressed: () => _showDownbeatAnalyzerModal(context, c),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildBpmSparkCard(
     BuildContext context,
     CallbookController c,
@@ -1784,6 +1782,8 @@ class _DashboardViewState extends State<DashboardView> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 8),
+                      _buildOffsetCalibration(context, c, scheme),
                     ],
                   );
                 },
@@ -1986,7 +1986,7 @@ class _DisplayFilterChip extends StatelessWidget {
         foreground: fg,
         inkColor: fg,
         selected: selected,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         onPressed: onPressed,
         child: Row(
           mainAxisSize: MainAxisSize.min,

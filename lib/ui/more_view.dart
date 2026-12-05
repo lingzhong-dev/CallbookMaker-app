@@ -241,6 +241,13 @@ class _MoreViewState extends State<MoreView> {
                     shape: AppShape.none,
                     onTap: () => showArchivePathDialog(context, c),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Container(
+                      height: 1,
+                      color: scheme.outlineVariant.withValues(alpha: 0.45),
+                    ),
+                  ),
                   _MoreMenuRow(
                     glyph: CallbookGlyphs.theme,
                     iconBackground: scheme.secondaryContainer,
