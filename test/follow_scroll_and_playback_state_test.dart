@@ -274,7 +274,7 @@ void main() {
           }
 
           // Left Hero player & right Sticky Call Toolbar stay visible after scrolling!
-          final heroTitleFinder = find.text('播放状态');
+          final heroTitleFinder = find.byKey(const ValueKey('dashboard-playback-card'));
           final toolbarFinder = find.text('编写工作台');
           expect(heroTitleFinder, findsOneWidget);
           expect(toolbarFinder, findsOneWidget);

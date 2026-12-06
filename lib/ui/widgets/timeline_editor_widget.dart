@@ -21,6 +21,7 @@ import 'call_preset_dialogs.dart';
 import 'callbook_glyphs.dart';
 import 'continuous_auto_scroller.dart';
 import 'ruby_lyric_text.dart';
+import 'scroll_viewport_edges.dart';
 
 int? _parseClockText(String raw) {
   final m = RegExp(r'^(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?$').firstMatch(raw.trim());
@@ -1068,29 +1069,33 @@ class TimelineEditorWidgetState extends State<TimelineEditorWidget>
                 constraints: BoxConstraints(
                   maxHeight: math.max(180.0, constraints.maxHeight * 0.5),
                 ),
-                child: SingleChildScrollView(child: toolbarCard),
+                child: ScrollViewportEdges(
+                  child: SingleChildScrollView(child: toolbarCard),
+                ),
               ),
               const SizedBox(height: 10),
               if (_displayedItems.isEmpty)
                 emptyCard
               else
                 Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: (notification) {
-                      _autoScroller.handleScrollNotification(notification, c);
-                      return false;
-                    },
-                    child: ListView.separated(
-                      controller: _effectiveScrollController,
-                      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-                      physics: const ClampingScrollPhysics(),
-                      padding: EdgeInsets.only(
-                        bottom: BottomInsetScope.of(context) + 72,
+                  child: ScrollViewportEdges(
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        _autoScroller.handleScrollNotification(notification, c);
+                        return false;
+                      },
+                      child: ListView.separated(
+                        controller: _effectiveScrollController,
+                        scrollCacheExtent: const ScrollCacheExtent.pixels(600),
+                        physics: const ClampingScrollPhysics(),
+                        padding: EdgeInsets.only(
+                          bottom: BottomInsetScope.of(context) + 72,
+                        ),
+                        itemCount: _displayedItems.length,
+                        separatorBuilder: (_, _) => SizedBox(height: cardGap),
+                        itemBuilder: (context, idx) =>
+                            _buildTimelineItem(context, idx, presetMap),
                       ),
-                      itemCount: _displayedItems.length,
-                      separatorBuilder: (_, _) => SizedBox(height: cardGap),
-                      itemBuilder: (context, idx) =>
-                          _buildTimelineItem(context, idx, presetMap),
                     ),
                   ),
                 ),

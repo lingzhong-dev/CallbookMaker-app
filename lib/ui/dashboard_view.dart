@@ -21,6 +21,7 @@ import 'widgets/callbook_glyphs.dart';
 import 'widgets/continuous_auto_scroller.dart';
 import 'widgets/line_sparkline.dart';
 import 'widgets/scalloped_orb_button.dart';
+import 'widgets/scroll_viewport_edges.dart';
 import 'widgets/scroll_to_top_button.dart';
 import 'widgets/timeline_editor_widget.dart';
 
@@ -433,26 +434,27 @@ class _DashboardViewState extends State<DashboardView> {
         final Widget body;
         if (twoCols) {
           final pinHero = constraints.maxHeight >= 680;
+          final controls = ScrollViewportEdges(
+            child: SingleChildScrollView(
+              controller: _leftScrollController,
+              padding: EdgeInsets.only(bottom: 20 + bottomInset),
+              child: pinHero
+                  ? _buildLeftSecondaryColumn(context, c, scheme)
+                  : _buildLeftControlColumn(context, c, scheme),
+            ),
+          );
           final leftPane = pinHero
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildHeroCard(context, c, scheme),
                     const SizedBox(height: 12),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        controller: _leftScrollController,
-                        padding: EdgeInsets.only(bottom: 20 + bottomInset),
-                        child: _buildLeftSecondaryColumn(context, c, scheme),
-                      ),
-                    ),
+                    Expanded(child: controls),
                   ],
                 )
-              : SingleChildScrollView(
-                  controller: _leftScrollController,
-                  padding: EdgeInsets.only(bottom: 20 + bottomInset),
-                  child: _buildLeftControlColumn(context, c, scheme),
-                );
+              : controls;
+          final controlsWidth = ((constraints.maxWidth - 48) * 0.26)
+              .clamp(300.0, 350.0);
           final timeline = TimelineEditorWidget(
             key: _desktopTimelineKey,
             controller: c,
@@ -464,9 +466,9 @@ class _DashboardViewState extends State<DashboardView> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(flex: 4, child: leftPane),
+                SizedBox(width: controlsWidth, child: leftPane),
                 const SizedBox(width: 16),
-                Expanded(flex: 8, child: timeline),
+                Expanded(child: timeline),
               ],
             ),
           );
@@ -782,76 +784,45 @@ class _DashboardViewState extends State<DashboardView> {
         ? (c.project.meta.platform == 'local' ? '本地音频' : '在线音源')
         : '节拍器演练';
 
+    final caption = AppTextStyle.caption1
+        .of(context)
+        .copyWith(color: scheme.onSurfaceVariant);
     return Card(
+      key: const ValueKey('dashboard-playback-card'),
       inert: true,
       radius: AppTokens.radiusCard,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              ListenableBuilder(
+                listenable: c.playbackListenable,
+                builder: (context, _) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: c.isPlaying ? scheme.success : scheme.outline,
+                      ),
+                      child: const SizedBox.square(dimension: 6),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      c.siteText(c.isPlaying ? '播放中' : '已暂停'),
+                      style: caption,
+                    ),
+                  ],
+                ),
+              ),
               Expanded(
-                child: ListenableBuilder(
-                  listenable: c.playbackListenable,
-                  builder: (context, _) {
-                    final playingBg = c.isPlaying
-                        ? scheme.successContainer
-                        : scheme.surfaceContainerHigh;
-                    final playingFg = c.isPlaying
-                        ? scheme.onSuccessContainer
-                        : scheme.onSurfaceVariant;
-                    final playingLabel = c.siteText(
-                      c.isPlaying ? '播放中' : '已暂停',
-                    );
-                    final statusDuration = AppMotion.d(
-                      context,
-                      AppMotion.effectsDefault,
-                    );
-                    return Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          c.siteText('播放状态'),
-                          style: AppTextStyle.caption1
-                              .of(context, emphasized: true)
-                              .copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                        AnimatedContainer(
-                          duration: statusDuration,
-                          curve: AppMotion.curveEffects,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 2,
-                          ),
-                          decoration: ShapeDecoration(
-                            color: playingBg,
-                            shape: AppShape.full,
-                          ),
-                          child: AnimatedSwitcher(
-                            duration: statusDuration,
-                            switchInCurve: AppMotion.curveEffects,
-                            switchOutCurve: AppMotion.curveEffectsReverse,
-                            child: Text(
-                              playingLabel,
-                              key: ValueKey<String>(playingLabel),
-                              style: AppTextStyle.caption1
-                                  .of(context, emphasized: true)
-                                  .copyWith(color: playingFg),
-                            ),
-                          ),
-                        ),
-                        TonalChip(
-                          label: sourceModeLabel,
-                          color: scheme.primaryContainer,
-                          foregroundColor: scheme.onPrimaryContainer,
-                        ),
-                      ],
-                    );
-                  },
+                child: Text(
+                  '  ·  $sourceModeLabel',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: caption,
                 ),
               ),
               const SizedBox(width: 6),
@@ -866,7 +837,7 @@ class _DashboardViewState extends State<DashboardView> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -877,7 +848,7 @@ class _DashboardViewState extends State<DashboardView> {
                     TextField(
                       controller: _titleCtrl,
                       focusNode: _titleFocus,
-                      style: AppTextStyle.headline
+                      style: AppTextStyle.title2
                           .of(context, emphasized: true)
                           .copyWith(color: scheme.onSurface),
                       decoration: const InputDecoration.collapsed(
@@ -885,6 +856,7 @@ class _DashboardViewState extends State<DashboardView> {
                       ),
                       onSubmitted: (_) => _commitTitle(),
                     ),
+                    const SizedBox(height: 4),
                     TextField(
                       controller: _artistCtrl,
                       focusNode: _artistFocus,
@@ -899,26 +871,7 @@ class _DashboardViewState extends State<DashboardView> {
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  TonalChip(
-                    label: '切换存档',
-                    color: scheme.primaryContainer,
-                    foregroundColor: scheme.onPrimaryContainer,
-                    onPressed: () => showArchiveQuickSwitchDialog(context, c),
-                  ),
-                  const SizedBox(height: 4),
-                  TonalChip(
-                    label: '切换曲库 / 导入',
-                    color: scheme.surfaceContainerHigh,
-                    foregroundColor: scheme.primary,
-                    onPressed: () => showAudioSourceModal(context, c),
-                  ),
-                ],
-              ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               ListenableBuilder(
                 listenable: c.playbackListenable,
                 builder: (context, _) => ScallopedOrbButton(
@@ -945,54 +898,101 @@ class _DashboardViewState extends State<DashboardView> {
                     fontFeatures: const [FontFeature.tabularFigures()],
                     color: scheme.onSurfaceVariant,
                   );
-              return Row(
+              return Column(
                 children: [
-                  Text(formatMsToClock(c.currentTimeMs), style: clockStyle),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Slider(
-                      value: clampedPos,
-                      min: 0,
-                      max: safeDuration,
-                      onChanged: (v) => c.seek(v.round()),
+                  Slider(
+                    value: clampedPos,
+                    min: 0,
+                    max: safeDuration,
+                    shape: _PlaybackTrackShape(
+                      scheme,
+                      phase: context.disableAnimations
+                          ? 0
+                          : (c.currentTimeMs % 1000) / 1000,
                     ),
+                    onChanged: (v) => c.seek(v.round()),
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    formatMsToClock(safeDuration.round()),
-                    style: clockStyle,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(formatMsToClock(c.currentTimeMs), style: clockStyle),
+                      Text(
+                        formatMsToClock(safeDuration.round()),
+                        style: clockStyle,
+                      ),
+                    ],
                   ),
                 ],
               );
             },
           ),
-          const Divider(height: 1),
-          const SizedBox(height: 6),
+          const SizedBox(height: 12),
           Wrap(
+            alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 5,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              PlaybackRateMenu(controller: c),
-              _DisplayFilterChip(
-                label: '日语注音',
-                selected: c.displayLayers.showRuby,
-                onPressed: () =>
-                    c.updateDisplayLayers(showRuby: !c.displayLayers.showRuby),
+              Wrap(
+                spacing: 8,
+                children: [
+                  _PlaybackAction(
+                    label: '切换存档',
+                    color: scheme.primaryContainer,
+                    foregroundColor: scheme.onPrimaryContainer,
+                    onPressed: () => showArchiveQuickSwitchDialog(context, c),
+                  ),
+                  _PlaybackAction(
+                    label: '曲库 / 导入',
+                    color: scheme.surfaceContainerHigh,
+                    foregroundColor: scheme.onSurface,
+                    onPressed: () => showAudioSourceModal(context, c),
+                  ),
+                ],
               ),
-              _DisplayFilterChip(
-                label: '罗马音',
-                selected: c.displayLayers.showRomaji,
-                onPressed: () => c.updateDisplayLayers(
-                  showRomaji: !c.displayLayers.showRomaji,
-                ),
-              ),
-              _DisplayFilterChip(
-                label: '中文翻译',
-                selected: c.displayLayers.showTranslation,
-                onPressed: () => c.updateDisplayLayers(
-                  showTranslation: !c.displayLayers.showTranslation,
-                ),
+              Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  PlaybackRateMenu(controller: c),
+                  PopupAnchor(
+                    targetBuilder: (open) => _PlaybackAction(
+                      label: '歌词显示',
+                      hasMenu: true,
+                      color: scheme.surfaceContainerHigh,
+                      foregroundColor: scheme.onSurface,
+                      onPressed: open,
+                    ),
+                    popupBuilder: (_) => PopupMenu(
+                      items: [
+                        PopupMenuItem(
+                          label: '日语注音',
+                          checked: c.displayLayers.showRuby,
+                          keepsOpen: true,
+                          onPressed: () => c.updateDisplayLayers(
+                            showRuby: !c.displayLayers.showRuby,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          label: '罗马音',
+                          checked: c.displayLayers.showRomaji,
+                          keepsOpen: true,
+                          onPressed: () => c.updateDisplayLayers(
+                            showRomaji: !c.displayLayers.showRomaji,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          label: '中文翻译',
+                          checked: c.displayLayers.showTranslation,
+                          keepsOpen: true,
+                          onPressed: () => c.updateDisplayLayers(
+                            showTranslation: !c.displayLayers.showTranslation,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1466,9 +1466,9 @@ class _DashboardViewState extends State<DashboardView> {
           expanded: _showOffsetTools,
           button: true,
           child: PressSurface(
-            fill: scheme.surfaceContainerLow,
+            fill: const Color(0x00000000),
             shape: AppShape.all(10),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            padding: const EdgeInsets.symmetric(vertical: 7),
             onPressed: () =>
                 setState(() => _showOffsetTools = !_showOffsetTools),
             child: Row(
@@ -1492,7 +1492,7 @@ class _DashboardViewState extends State<DashboardView> {
                   quarterTurns: _showOffsetTools ? 2 : 0,
                   child: GlyphIcon(
                     Glyphs.chevronDown,
-                    size: 12,
+                    size: 14,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
@@ -1502,61 +1502,37 @@ class _DashboardViewState extends State<DashboardView> {
         ),
         if (_showOffsetTools) ...[
           const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final delta in const [-100, -20]) ...[
-                Expanded(
-                  child: _OffsetChipButton(
-                    label: '$delta',
-                    color: scheme.surfaceContainerLow,
-                    foreground: scheme.onSurface,
-                    onTap: () => c.adjustOffset(delta),
+          for (final deltas in const [
+            [-100, -20, 20, 100],
+            [-10, -1, 1, 10],
+          ])
+            Row(
+              children: [
+                for (final delta in deltas) ...[
+                  if (delta != deltas.first) const SizedBox(width: 6),
+                  Expanded(
+                    child: _OffsetChipButton(
+                      label: delta > 0 ? '+$delta' : '$delta',
+                      color: scheme.surfaceContainerLow,
+                      foreground: scheme.onSurface,
+                      onTap: () => c.adjustOffset(delta),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
+                ],
               ],
-              Expanded(
-                child: _OffsetChipButton(
-                  label: '归零',
-                  color: scheme.surfaceContainerLow,
-                  foreground: scheme.onSurfaceVariant,
-                  onTap: () => c.setOffset(0),
-                ),
-              ),
-              for (final delta in const [20, 100]) ...[
-                const SizedBox(width: 6),
-                Expanded(
-                  child: _OffsetChipButton(
-                    label: '+$delta',
-                    color: scheme.surfaceContainerLow,
-                    foreground: scheme.onSurface,
-                    onTap: () => c.adjustOffset(delta),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              for (final delta in const [-10, -1, 1, 10]) ...[
-                if (delta != -10) const SizedBox(width: 6),
-                Expanded(
-                  child: _OffsetChipButton(
-                    label: delta > 0 ? '+$delta' : '$delta',
-                    color: scheme.surfaceContainerLow,
-                    foreground: scheme.onSurface,
-                    onTap: () => c.adjustOffset(delta),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
+            ),
+          const SizedBox(height: 4),
           Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 6,
             runSpacing: 6,
             children: [
+              TonalChip(
+                label: '归零',
+                color: scheme.surfaceContainerHigh,
+                foregroundColor: scheme.onSurface,
+                onPressed: () => c.setOffset(0),
+              ),
               TonalChip(
                 label: '−半拍',
                 color: scheme.surfaceContainerHigh,
@@ -1955,6 +1931,131 @@ class _DashboardViewState extends State<DashboardView> {
         ),
       ),
     );
+  }
+}
+
+class _PlaybackAction extends StatelessWidget {
+  const _PlaybackAction({
+    required this.label,
+    required this.color,
+    required this.foregroundColor,
+    required this.onPressed,
+    this.hasMenu = false,
+  });
+
+  final String label;
+  final Color color;
+  final Color foregroundColor;
+  final VoidCallback onPressed;
+  final bool hasMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: PressSurface(
+        fill: color,
+        shape: AppShape.full,
+        foreground: foregroundColor,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        onPressed: onPressed,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: true)
+                  .copyWith(color: foregroundColor),
+            ),
+            if (hasMenu) ...[
+              const SizedBox(width: 3),
+              GlyphIcon(Glyphs.chevronDown, size: 12, color: foregroundColor),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlaybackTrackShape extends SliderShape {
+  const _PlaybackTrackShape(this.scheme, {required this.phase});
+
+  final ColorScheme scheme;
+  final double phase;
+
+  static const _wavelength = 24.0;
+  static const _amplitude = 3.0;
+
+  @override
+  double get height => 32;
+
+  @override
+  double get thumbInset => 6;
+
+  @override
+  void paint(
+    Canvas canvas,
+    Size size, {
+    required double value,
+    required double activation,
+    required bool enabled,
+    required int? divisions,
+    required TextDirection textDirection,
+  }) {
+    final inset = math.min(thumbInset, size.width / 2);
+    final length = size.width - inset * 2;
+    final thumb = length * value;
+    const gap = 6.0;
+    canvas.save();
+    canvas.translate(
+      textDirection == TextDirection.rtl ? size.width - inset : inset,
+      size.height / 2,
+    );
+    if (textDirection == TextDirection.rtl) canvas.scale(-1, 1);
+    final paint = Paint()
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 4;
+    if (thumb + gap < length) {
+      canvas.drawLine(
+        Offset(thumb + gap, 0),
+        Offset(length, 0),
+        paint..color = scheme.surfaceContainerHighest,
+      );
+      canvas.drawCircle(Offset(length, 0), 2, paint..color = scheme.primary);
+    }
+    final waveEnd = thumb - gap;
+    if (waveEnd > 0) {
+      final path = Path()..moveTo(0, 0);
+      for (double x = 2; x < waveEnd; x += 2) {
+        // Ease the wave into the baseline at both ends, including short seeks.
+        final taper = (math.min(x, waveEnd - x) / (_wavelength / 4)).clamp(
+          0.0,
+          1.0,
+        );
+        final y =
+            _amplitude *
+            taper *
+            math.sin(2 * math.pi * (x / _wavelength - phase));
+        path.lineTo(x, y);
+      }
+      path.lineTo(waveEnd, 0);
+      canvas.drawPath(
+        path,
+        paint
+          ..color = scheme.primary
+          ..style = PaintingStyle.stroke,
+      );
+    }
+    final halfHeight = 7 + 2 * activation;
+    canvas.drawLine(
+      Offset(thumb, -halfHeight),
+      Offset(thumb, halfHeight),
+      paint..color = scheme.primary,
+    );
+    canvas.restore();
   }
 }
 

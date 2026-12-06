@@ -475,6 +475,33 @@ void main() {
   });
 
   group('Step 03 Dashboard & MoreView Alignment UI', () {
+    testWidgets('playback card seeks and keeps lyric layer choices open', (tester) async {
+      tester.view.physicalSize = const Size(1280, 820);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final c = await createTestCallbookController(enableAudioOutput: false);
+      await tester.pumpWidget(LiveCallStudioApp(controller: c));
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('dashboard-playback-card'));
+      final slider = find.descendant(of: card, matching: find.byType(prism.Slider));
+      await tester.tapAt(tester.getRect(slider).center);
+      await tester.pumpAndSettle();
+      expect(c.currentTimeMs, closeTo(c.durationMs / 2, 2));
+
+      expect(find.text('罗马音'), findsNothing);
+      final initial = c.displayLayers;
+      await tester.tap(find.text('歌词显示'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('罗马音'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('中文翻译'));
+      await tester.pumpAndSettle();
+      expect(c.displayLayers.showRomaji, !initial.showRomaji);
+      expect(c.displayLayers.showTranslation, !initial.showTranslation);
+      expect(c.displayLayers.showRuby, initial.showRuby);
+    });
+
     testWidgets('playback speed menu selects a rate and restores normal speed', (tester) async {
       final controller = await createTestCallbookController(enableAudioOutput: false);
       await tester.pumpWidget(LiveCallStudioApp(controller: controller));
@@ -587,6 +614,17 @@ void main() {
           expect(find.text('锁定 BPM 仅校准首拍'), findsOneWidget);
           expect(find.text('−半拍'), findsOneWidget);
           expect(find.text('+半拍'), findsOneWidget);
+          for (final (coarse, fine) in const [
+            ('-100', '-10'),
+            ('-20', '-1'),
+            ('+20', '+1'),
+            ('+100', '+10'),
+          ]) {
+            expect(
+              tester.getCenter(find.text(coarse)).dx,
+              closeTo(tester.getCenter(find.text(fine)).dx, 0.5),
+            );
+          }
 
           await controller.seek(1234);
           await scrollCentered(find.text('设当前为第 1 拍'));

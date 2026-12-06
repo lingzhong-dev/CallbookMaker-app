@@ -201,7 +201,7 @@ void main() {
     );
 
     testWidgets(
-      'DashboardView preserves 4:8 / single-column layout and 7-card order across 1280x820, 900x800 and 420x800',
+      'DashboardView reserves desktop width for lyrics and stacks controls on narrow screens',
       timeout: const Timeout(Duration(seconds: 25)),
       (tester) async {
         final controller = await createTestCallbookController(
@@ -218,22 +218,21 @@ void main() {
           expect(find.byType(DashboardView), findsOneWidget);
           expect(tester.takeException(), isNull);
 
-          final rowFinder = find.descendant(
-            of: find.byType(DashboardView),
-            matching: find.byWidgetPredicate(
-              (w) =>
-                  w is Row &&
-                  w.children.length == 3 &&
-                  w.children[0] is Expanded &&
-                  (w.children[0] as Expanded).flex == 4 &&
-                  w.children[2] is Expanded &&
-                  (w.children[2] as Expanded).flex == 8,
-            ),
-          );
-          expect(rowFinder, expectTwoCols ? findsOneWidget : findsNothing);
+          final timeline = find.byType(TimelineEditorWidget);
+          expect(tester.widget<TimelineEditorWidget>(timeline).compact, !expectTwoCols);
+          if (expectTwoCols) {
+            final controls = tester.getRect(
+              find.byKey(const ValueKey('dashboard-playback-card')),
+            );
+            final lyrics = tester.getRect(timeline);
+            expect(controls.width, inInclusiveRange(300, 350));
+            expect(lyrics.left, greaterThan(controls.right));
+            expect(lyrics.width, greaterThan(controls.width * 2.1));
+          }
         }
 
         await checkViewport(const Size(1280, 820), expectTwoCols: true);
+        await checkViewport(const Size(1920, 1000), expectTwoCols: true);
         await checkViewport(const Size(900, 800), expectTwoCols: false);
         await checkViewport(const Size(420, 800), expectTwoCols: false);
 
